@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b1014" />
+    <meta name="description" content="Live BTC, ETH, and SOL prices with 24-hour market changes." />
+    <title>Free Signal — Live Markets</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Free Signal home">
+          <span class="brand-mark" aria-hidden="true">F</span>
+          <span>free<span class="brand-accent">signal</span></span>
+        </a>
+        <div class="connection" id="connection" data-state="connecting" role="status" aria-live="polite">
+          <span class="connection-dot" aria-hidden="true"></span>
+          <span id="connection-label">Connecting to market</span>
+        </div>
+      </header>
+
+      <main>
+        <section class="intro" aria-labelledby="page-title">
+          <p class="eyebrow"><span class="eyebrow-line"></span>Market dashboard</p>
+          <h1 id="page-title">Your market,<br /><span>in real time.</span></h1>
+          <p class="intro-copy">Follow the latest prices for the assets on our watchlist.</p>
+        </section>
+
+        <section class="market-section" aria-labelledby="market-title">
+          <div class="section-heading">
+            <div>
+              <h2 id="market-title">Watchlist</h2>
+              <p>Spot prices · USD</p>
+            </div>
+            <span class="updated" id="updated-at">Waiting for first update</span>
+          </div>
+
+          <div class="market-grid">
+            <article class="coin-card">
+              <div class="coin-heading">
+                <div class="coin-identity">
+                  <span class="coin-icon bitcoin" aria-hidden="true">₿</span>
+                  <div><h3>Bitcoin</h3><span class="coin-symbol">BTC</span></div>
+                </div>
+                <span class="market-tag">BTC-USD</span>
+              </div>
+              <p class="coin-price" id="price-BTC" aria-label="Bitcoin price">--</p>
+              <div class="coin-footer">
+                <span class="change-label">24h change</span>
+                <span class="change-value" id="change-BTC">--</span>
+              </div>
+              <p class="coin-updated" id="time-BTC">Awaiting price feed</p>
+            </article>
+
+            <article class="coin-card">
+              <div class="coin-heading">
+                <div class="coin-identity">
+                  <span class="coin-icon ethereum" aria-hidden="true">◆</span>
+                  <div><h3>Ethereum</h3><span class="coin-symbol">ETH</span></div>
+                </div>
+                <span class="market-tag">ETH-USD</span>
+              </div>
+              <p class="coin-price" id="price-ETH" aria-label="Ethereum price">--</p>
+              <div class="coin-footer">
+                <span class="change-label">24h change</span>
+                <span class="change-value" id="change-ETH">--</span>
+              </div>
+              <p class="coin-updated" id="time-ETH">Awaiting price feed</p>
+            </article>
+
+            <article class="coin-card">
+              <div class="coin-heading">
+                <div class="coin-identity">
+                  <span class="coin-icon solana" aria-hidden="true"><span></span></span>
+                  <div><h3>Solana</h3><span class="coin-symbol">SOL</span></div>
+                </div>
+                <span class="market-tag">SOL-USD</span>
+              </div>
+              <p class="coin-price" id="price-SOL" aria-label="Solana price">--</p>
+              <div class="coin-footer">
+                <span class="change-label">24h change</span>
+                <span class="change-value" id="change-SOL">--</span>
+              </div>
+              <p class="coin-updated" id="time-SOL">Awaiting price feed</p>
+            </article>
+          </div>
+        </section>
+
+        <aside class="notice">
+          <span class="notice-icon" aria-hidden="true">i</span>
+          <p>Prices are provided by Coinbase and may differ across exchanges. Crypto is volatile; this page is for information only, not financial advice.</p>
+        </aside>
+      </main>
+
+      <footer class="footer">
+        <span>Free Signal <span class="footer-separator">/</span> Market watch</span>
+        <span>Live data by Coinbase</span>
+      </footer>
+    </div>
+  </body>
+</html>

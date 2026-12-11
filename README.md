@@ -1,6 +1,20 @@
 # free_signal
 
-A Telegram bot starter for publishing free crypto watchlists and premium signals, with configurable premium-access and donation links. It does not generate trading advice or execute trades: an authorized admin supplies each signal, and the bot makes the latest one available to users.
+A crypto market-watch project with a live web dashboard and a Telegram bot for publishing free watchlists and premium signals. The bot does not generate trading advice or execute trades: an authorized admin supplies each signal, and the bot makes the latest one available to users.
+
+## Live web app
+
+The static dashboard displays live BTC, ETH, and SOL spot prices in USD, plus 24-hour price changes. It uses Coinbase's public REST API for opening prices and Coinbase's public WebSocket ticker feed for live updates. The page reconnects automatically if the WebSocket disconnects; no API key or build step is required.
+
+Run it locally from the project root:
+
+```sh
+python -m http.server 8000
+```
+
+Then open <http://localhost:8000>. It can also be hosted as a static site, for example with GitHub Pages using the repository root as the publishing source.
+
+## Telegram bot
 
 ## Features
 
@@ -50,4 +64,4 @@ python -m unittest discover -s tests
 
 ## Risk notice
 
-Crypto assets are volatile and may result in loss of capital. Signals and watchlists are informational only, are not financial advice, and are not guarantees of future performance. Users should do their own research and understand the risks before trading.
+Crypto assets are volatile and may result in loss of capital. Signals, watchlists, and market prices are informational only, are not financial advice, and are not guarantees of future performance. Users should do their own research and understand the risks before trading.
