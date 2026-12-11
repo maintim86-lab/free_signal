@@ -91,6 +91,7 @@ function connect() {
       return;
     }
 
+    retryCount = 0;
     if (message.type === 'heartbeat') {
       setConnection('live', 'Live market feed');
       return;
