@@ -1,7 +1,7 @@
 const products = {
-  BTC: { pair: 'BTC-USD' },
-  ETH: { pair: 'ETH-USD' },
-  SOL: { pair: 'SOL-USD' },
+  BTC: { pair: 'BTC-USD', name: 'Bitcoin' },
+  ETH: { pair: 'ETH-USD', name: 'Ethereum' },
+  SOL: { pair: 'SOL-USD', name: 'Solana' },
 };
 
 const connectionEl = document.querySelector('#connection');
@@ -46,9 +46,7 @@ function setPrice(symbol, price, open24h, timestamp = new Date()) {
     second: '2-digit',
   }).format(timestamp);
   timeEl.textContent = `Updated ${time}`;
-  if (Number.isFinite(open24h) && open24h > 0) {
-    updatedAtEl.textContent = `Last tick ${time}`;
-  }
+  updatedAtEl.textContent = `Last tick ${time}`;
 }
 
 async function loadOpeningPrices() {
@@ -60,7 +58,8 @@ async function loadOpeningPrices() {
       );
       if (!response.ok) throw new Error(`Price request failed (${response.status})`);
       const result = await response.json();
-      setPrice(symbol, Number(result.data?.amount), NaN);
+      const price = Number(result.data?.amount);
+      setPrice(symbol, price, NaN);
       document.querySelector(`#time-${symbol}`).textContent = 'Waiting for live ticker';
     } catch (error) {
       console.warn(`Could not load opening price for ${symbol}:`, error);
@@ -91,7 +90,6 @@ function connect() {
       return;
     }
 
-    retryCount = 0;
     if (message.type === 'heartbeat') {
       setConnection('live', 'Live market feed');
       return;

@@ -1,3 +1,5 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap');
+
 :root {
   color-scheme: dark;
   font-family: 'Manrope', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -5,6 +7,7 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   --page: #0b1014;
+  --panel: #11191e;
   --panel-border: #202b30;
   --muted: #829096;
   --text: #edf3f1;
@@ -20,10 +23,13 @@ body {
   min-height: 100vh;
   margin: 0;
   color: var(--text);
-  background: radial-gradient(ellipse at 75% 0%, rgb(31 82 66 / 18%), transparent 34rem), var(--page);
+  background:
+    radial-gradient(ellipse at 75% 0%, rgb(31 82 66 / 18%), transparent 34rem),
+    var(--page);
 }
 
 a { color: inherit; text-decoration: none; }
+
 .page-shell { width: min(1120px, calc(100% - 48px)); margin: 0 auto; }
 
 .topbar {
@@ -37,6 +43,7 @@ a { color: inherit; text-decoration: none; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 800; letter-spacing: -0.5px; }
 .brand-mark { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 9px; color: #07130e; background: var(--green); font-size: 17px; }
 .brand-accent { color: var(--green); }
+
 .connection { display: inline-flex; align-items: center; gap: 9px; color: #9da9ad; font-size: 12px; font-weight: 600; }
 .connection-dot { width: 8px; height: 8px; border-radius: 50%; background: #e4b45c; box-shadow: 0 0 12px rgb(228 180 92 / 50%); }
 .connection[data-state='live'] .connection-dot { background: var(--green); box-shadow: 0 0 12px rgb(100 230 172 / 60%); }
@@ -54,6 +61,7 @@ h1 span { color: var(--green); }
 .section-heading h2 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.3px; }
 .section-heading p { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
 .updated { color: var(--muted); font-family: var(--mono); font-size: 11px; text-align: right; }
+
 .market-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; }
 .coin-card { min-width: 0; padding: 23px 23px 17px; border: 1px solid var(--panel-border); border-radius: 15px; background: linear-gradient(145deg, rgb(20 30 35 / 96%), rgb(15 22 26 / 96%)); box-shadow: 0 12px 40px rgb(0 0 0 / 12%); transition: border-color 180ms ease, transform 180ms ease; }
 .coin-card:hover { transform: translateY(-2px); border-color: #385047; }

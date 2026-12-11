@@ -4,9 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#0b1014" />
-    <meta name="description" content="Live BTC, ETH, and SOL prices with 24-hour market changes." />
+    <meta
+      name="description"
+      content="Live BTC, ETH, and SOL prices with 24-hour market changes."
+    />
     <title>Free Signal — Live Markets</title>
-    <link rel="icon" href="data:," />
     <link rel="stylesheet" href="styles.css" />
     <script src="app.js" defer></script>
   </head>
@@ -40,7 +42,7 @@
           </div>
 
           <div class="market-grid">
-            <article class="coin-card">
+            <article class="coin-card" data-coin="BTC">
               <div class="coin-heading">
                 <div class="coin-identity">
                   <span class="coin-icon bitcoin" aria-hidden="true">₿</span>
@@ -56,7 +58,7 @@
               <p class="coin-updated" id="time-BTC">Awaiting price feed</p>
             </article>
 
-            <article class="coin-card">
+            <article class="coin-card" data-coin="ETH">
               <div class="coin-heading">
                 <div class="coin-identity">
                   <span class="coin-icon ethereum" aria-hidden="true">◆</span>
@@ -72,7 +74,7 @@
               <p class="coin-updated" id="time-ETH">Awaiting price feed</p>
             </article>
 
-            <article class="coin-card">
+            <article class="coin-card" data-coin="SOL">
               <div class="coin-heading">
                 <div class="coin-identity">
                   <span class="coin-icon solana" aria-hidden="true"><span></span></span>

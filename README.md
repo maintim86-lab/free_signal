@@ -16,15 +16,9 @@ Then open <http://localhost:8000>. It can also be hosted as a static site, for e
 
 ## Telegram bot
 
-## Features
+The Telegram bot supports free and premium signal viewing, admin-only signal publishing, premium-channel membership checks, and optional external premium-access and donation links.
 
-- Telegram `/start` menu with free signals, premium signals, and an optional donate button.
-- Admin-only `/publish_free` and `/publish_premium` commands.
-- SQLite storage for the latest free and premium signal.
-- Premium access checked against membership in a configured Telegram channel.
-- Optional external checkout/invite link for premium access and donation URL.
-
-## Setup
+### Setup
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
 2. Use Python 3.10 or later. Create a virtual environment and install dependencies:
@@ -45,7 +39,7 @@ Then open <http://localhost:8000>. It can also be hosted as a static site, for e
 
 The SQLite database is created at `DATABASE_PATH` (default: `free_signal.sqlite3`). Keep this file on persistent storage when hosting the bot.
 
-## Publishing signals
+### Publishing signals
 
 In a private chat with the bot, an authorized admin can send:
 
