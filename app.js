@@ -7,11 +7,16 @@ const products = {
 const connectionEl = document.querySelector('#connection');
 const connectionLabel = document.querySelector('#connection-label');
 const updatedAtEl = document.querySelector('#updated-at');
+const excludedBases = new Set([
+  'BUSD', 'DAI', 'FDUSD', 'TUSD', 'USDC', 'USDE', 'USDP', 'USDS', 'USDT', 'USTC',
+]);
 const retryBaseMs = 1000;
 const retryMaxMs = 30000;
+const gainerPairLimit = 100;
 let socket;
 let retryCount = 0;
 let reconnectTimer;
+let hasGainerData = false;
 
 function setConnection(state, label) {
   connectionEl.dataset.state = state;
@@ -49,17 +54,27 @@ function setPrice(symbol, price, open24h, timestamp = new Date()) {
   updatedAtEl.textContent = `Last tick ${time}`;
 }
 
+async function fetchJson(url, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`Request failed (${response.status}): ${url}`);
+    return await response.json();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function loadOpeningPrices() {
   await Promise.all(Object.entries(products).map(async ([symbol, product]) => {
     try {
-      const response = await fetch(
-        `https://api.coinbase.com/v2/prices/${product.pair}/spot`,
-        { headers: { Accept: 'application/json' }, cache: 'no-store' },
-      );
-      if (!response.ok) throw new Error(`Price request failed (${response.status})`);
-      const result = await response.json();
-      const price = Number(result.data?.amount);
-      setPrice(symbol, price, NaN);
+      const result = await fetchJson(`https://api.coinbase.com/v2/prices/${product.pair}/spot`);
+      setPrice(symbol, Number(result.data?.amount), NaN);
       document.querySelector(`#time-${symbol}`).textContent = 'Waiting for live ticker';
     } catch (error) {
       console.warn(`Could not load opening price for ${symbol}:`, error);
@@ -67,12 +82,165 @@ async function loadOpeningPrices() {
   }));
 }
 
+async function loadAltcoinIndex() {
+  const detail = document.querySelector('#altcoin-detail');
+  try {
+    const result = await fetchJson('https://api.coingecko.com/api/v3/global');
+    const global = result.data;
+    const totalMarketCap = Number(global?.total_market_cap?.usd);
+    const bitcoinDominance = Number(global?.market_cap_percentage?.btc);
+    if (!Number.isFinite(totalMarketCap) || totalMarketCap < 0
+      || !Number.isFinite(bitcoinDominance) || bitcoinDominance < 0 || bitcoinDominance > 100) {
+      throw new Error('CoinGecko response did not include global market-cap data.');
+    }
+
+    const altcoinMarketCap = totalMarketCap * (1 - bitcoinDominance / 100);
+    document.querySelector('#altcoin-value').textContent = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      notation: 'compact',
+      maximumFractionDigits: 2,
+    }).format(altcoinMarketCap);
+    detail.textContent = `Excluding Bitcoin · BTC dominance ${bitcoinDominance.toFixed(1)}%`;
+    document.querySelector('#altcoin-updated').textContent = `Updated ${formatUtcMinusFiveTime()}`;
+  } catch (error) {
+    console.warn('Could not load altcoin market-cap index:', error);
+    if (document.querySelector('#altcoin-value').textContent === '--') {
+      detail.textContent = 'Index unavailable · retrying';
+    } else {
+      detail.textContent = 'Refresh failed · showing last value';
+    }
+  }
+}
+
+function formatUtcMinusFiveTime(date = new Date()) {
+  const time = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Bogota',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date);
+  return `${time} UTC-5`;
+}
+
+function eligibleUsdtTicker(ticker) {
+  if (typeof ticker.symbol !== 'string' || !ticker.symbol.endsWith('USDT')) return false;
+  const base = ticker.symbol.slice(0, -4);
+  return Number(ticker.quoteVolume) > 0
+    && Number(ticker.lastPrice) > 0
+    && !excludedBases.has(base)
+    && !/(UP|DOWN|BULL|BEAR)$/.test(base);
+}
+
+async function mapWithConcurrency(items, concurrency, callback) {
+  const results = new Array(items.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await callback(items[index]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+async function getDailyOpen(candidate) {
+  const baseUrl = candidate.market === 'Spot'
+    ? 'https://api.binance.com/api/v3/klines'
+    : 'https://fapi.binance.com/fapi/v1/klines';
+  const params = new URLSearchParams({
+    symbol: candidate.symbol,
+    interval: '1d',
+    timeZone: '-05:00',
+    limit: '1',
+  });
+  const candles = await fetchJson(`${baseUrl}?${params}`, 12000);
+  const open = Number(candles?.[0]?.[1]);
+  const current = Number(candidate.lastPrice);
+  if (!Number.isFinite(open) || open <= 0 || !Number.isFinite(current) || current <= 0) {
+    return null;
+  }
+  return {
+    ...candidate,
+    change: ((current - open) / open) * 100,
+  };
+}
+
+async function loadBinanceTopGainer() {
+  const status = document.querySelector('#gainer-updated');
+  try {
+    const [spotTickers, perpetualTickers, futuresInfo] = await Promise.all([
+      fetchJson('https://api.binance.com/api/v3/ticker/24hr'),
+      fetchJson('https://fapi.binance.com/fapi/v1/ticker/24hr'),
+      fetchJson('https://fapi.binance.com/fapi/v1/exchangeInfo'),
+    ]);
+    if (!Array.isArray(spotTickers) || !Array.isArray(perpetualTickers)) {
+      throw new Error('Binance did not return ticker lists.');
+    }
+
+    const perpetualSymbols = new Set(
+      futuresInfo.symbols
+        .filter((item) => item.contractType === 'PERPETUAL'
+          && item.quoteAsset === 'USDT'
+          && item.status === 'TRADING')
+        .map((item) => item.symbol),
+    );
+    const candidates = [
+      ...spotTickers
+        .filter(eligibleUsdtTicker)
+        .map((ticker) => ({ ...ticker, market: 'Spot' })),
+      ...perpetualTickers
+        .filter((ticker) => eligibleUsdtTicker(ticker) && perpetualSymbols.has(ticker.symbol))
+        .map((ticker) => ({ ...ticker, market: 'Perpetual' })),
+    ]
+      .sort((left, right) => Number(right.quoteVolume) - Number(left.quoteVolume))
+      .slice(0, gainerPairLimit);
+
+    if (!candidates.length) throw new Error('No eligible Binance USDT pairs were returned.');
+
+    let failedCandles = 0;
+    const ranked = await mapWithConcurrency(candidates, 10, async (candidate) => {
+      try {
+        return await getDailyOpen(candidate);
+      } catch (error) {
+        failedCandles += 1;
+        if (failedCandles <= 3) {
+          console.warn(`Could not load ${candidate.market} daily candle for ${candidate.symbol}:`, error);
+        }
+        return null;
+      }
+    });
+    const results = ranked.filter(Boolean).sort((left, right) => right.change - left.change);
+    if (!results.length) throw new Error('No daily candles were available for the selected pairs.');
+
+    const winner = results[0];
+    const symbol = winner.symbol.slice(0, -4);
+    document.querySelector('#gainer-symbol').textContent = winner.change > 0
+      ? symbol
+      : 'No positive gainer';
+    const changeEl = document.querySelector('#gainer-change');
+    changeEl.textContent = winner.change > 0 ? `+${winner.change.toFixed(2)}%` : '--';
+    changeEl.dataset.direction = winner.change > 0 ? 'up' : 'flat';
+    document.querySelector('#gainer-market').textContent = winner.change > 0
+      ? `${winner.market} · ${winner.symbol}`
+      : `Best return ${winner.change.toFixed(2)}% · ${winner.market} · ${winner.symbol}`;
+    const failures = failedCandles ? ` · ${failedCandles} candles unavailable` : '';
+    hasGainerData = true;
+    status.textContent = `Updated ${formatUtcMinusFiveTime()} · Top ${candidates.length} by volume · ${results.length} ranked${failures}`;
+  } catch (error) {
+    console.warn('Could not load Binance top gainer:', error);
+    status.textContent = hasGainerData
+      ? 'Refresh failed · showing last result'
+      : 'Binance data unavailable · retrying';
+  }
+}
+
 function connect() {
   setConnection('connecting', retryCount === 0 ? 'Connecting to market' : 'Reconnecting');
   socket = new WebSocket('wss://ws-feed.exchange.coinbase.com');
 
   socket.addEventListener('open', () => {
-    retryCount = 0;
     setConnection('connecting', 'Connected · waiting for ticker');
     socket.send(JSON.stringify({
       type: 'subscribe',
@@ -91,6 +259,7 @@ function connect() {
     }
 
     if (message.type === 'heartbeat') {
+      retryCount = 0;
       setConnection('live', 'Live market feed');
       return;
     }
@@ -99,6 +268,7 @@ function connect() {
     const entry = Object.entries(products).find(([, product]) => product.pair === message.product_id);
     if (!entry) return;
 
+    retryCount = 0;
     const [symbol] = entry;
     setPrice(symbol, Number(message.price), Number(message.open_24h), new Date(message.time));
     setConnection('live', 'Live market feed');
@@ -119,4 +289,8 @@ function connect() {
 }
 
 loadOpeningPrices();
+loadAltcoinIndex();
+loadBinanceTopGainer();
 connect();
+setInterval(loadAltcoinIndex, 60_000);
+setInterval(loadBinanceTopGainer, 5 * 60_000);

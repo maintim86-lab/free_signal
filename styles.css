@@ -83,6 +83,19 @@ h1 span { color: var(--green); }
 .change-value[data-direction='down'] { color: var(--red); background: rgb(255 123 130 / 9%); }
 .coin-updated { margin: 12px 0 0; color: #6f7d82; font-family: var(--mono); font-size: 9px; }
 
+.insights-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; margin-top: 20px; }
+.insight-card { min-width: 0; padding: 22px 23px 19px; border: 1px solid var(--panel-border); border-radius: 15px; background: linear-gradient(145deg, rgb(20 30 35 / 96%), rgb(15 22 26 / 96%)); }
+.insight-kicker { margin: 0 0 14px; color: var(--muted); font-family: var(--mono); font-size: 10px; letter-spacing: 0.6px; text-transform: uppercase; }
+.insight-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.insight-heading h2 { margin: 0; font-size: 14px; font-weight: 700; }
+.insight-value { margin: 24px 0 10px; font-family: var(--mono); font-size: clamp(26px, 4vw, 36px); letter-spacing: -1.5px; }
+.insight-detail { min-height: 18px; margin: 0; color: #a0adaf; font-size: 11px; }
+.insight-updated { margin: 12px 0 0; color: #6f7d82; font-family: var(--mono); font-size: 9px; }
+.gainer-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 23px 0 12px; }
+.gainer-symbol { margin: 0; overflow-wrap: anywhere; font-family: var(--mono); font-size: clamp(26px, 4vw, 36px); letter-spacing: -1.5px; }
+.gainer-change { margin: 0; color: var(--green); font-family: var(--mono); font-size: 19px; white-space: nowrap; }
+.gainer-change[data-direction='down'] { color: var(--red); }
+
 .notice { display: flex; align-items: flex-start; gap: 10px; margin-top: 22px; color: #78868a; }
 .notice-icon { display: grid; width: 16px; height: 16px; flex: 0 0 auto; place-items: center; border: 1px solid #506066; border-radius: 50%; font-family: Georgia, serif; font-size: 10px; }
 .notice p { max-width: 760px; margin: 0; font-size: 11px; line-height: 1.7; }
@@ -95,6 +108,8 @@ h1 span { color: var(--green); }
   .coin-card { padding: 19px 20px 15px; }
   .coin-price { margin: 19px 0 13px; }
   .intro { margin-bottom: 44px; }
+  .insights-grid { grid-template-columns: 1fr; gap: 11px; }
+  .insight-card { padding: 19px 20px 16px; }
 }
 
 @media (max-width: 480px) {

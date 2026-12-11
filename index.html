@@ -92,9 +92,36 @@
           </div>
         </section>
 
+        <section class="insights-grid" aria-label="Additional market data">
+          <article class="insight-card" aria-labelledby="altcoin-title">
+            <p class="insight-kicker">Market capitalization</p>
+            <div class="insight-heading">
+              <h2 id="altcoin-title">Altcoin Market Cap Index</h2>
+              <span class="market-tag">EX BTC</span>
+            </div>
+            <p class="insight-value" id="altcoin-value">--</p>
+            <p class="insight-detail" id="altcoin-detail" aria-live="polite">Loading global market data…</p>
+            <p class="insight-updated" id="altcoin-updated"></p>
+          </article>
+
+          <article class="insight-card" aria-labelledby="gainer-title">
+            <p class="insight-kicker">Binance market scanner</p>
+            <div class="insight-heading">
+              <h2 id="gainer-title">Top Gainer</h2>
+              <span class="market-tag">UTC-5 DAY</span>
+            </div>
+            <div class="gainer-row">
+              <p class="gainer-symbol" id="gainer-symbol">--</p>
+              <p class="gainer-change" id="gainer-change">--</p>
+            </div>
+            <p class="insight-detail" id="gainer-market">Loading Spot and Perpetual markets…</p>
+            <p class="insight-updated" id="gainer-updated" aria-live="polite">Scanning liquid USDT pairs</p>
+          </article>
+        </section>
+
         <aside class="notice">
           <span class="notice-icon" aria-hidden="true">i</span>
-          <p>Prices are provided by Coinbase and may differ across exchanges. Crypto is volatile; this page is for information only, not financial advice.</p>
+          <p>Prices are provided by Coinbase; index data by CoinGecko; and the gainer scan by Binance. Figures may differ across exchanges. Crypto is volatile; this page is for information only, not financial advice.</p>
         </aside>
       </main>
 

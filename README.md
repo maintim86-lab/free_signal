@@ -4,7 +4,7 @@ A crypto market-watch project with a live web dashboard and a Telegram bot for p
 
 ## Live web app
 
-The static dashboard displays live BTC, ETH, and SOL spot prices in USD, plus 24-hour price changes. It uses Coinbase's public REST API for opening prices and Coinbase's public WebSocket ticker feed for live updates. The page reconnects automatically if the WebSocket disconnects; no API key or build step is required.
+The static dashboard displays live BTC, ETH, and SOL spot prices in USD, plus 24-hour price changes. It uses Coinbase's public REST API for opening prices and Coinbase's public WebSocket ticker feed for live updates. The dashboard also estimates altcoin market capitalization from CoinGecko global market-cap and BTC-dominance data, and scans Binance Spot and USDⓈ-M Perpetual markets for the top gainer since midnight UTC-5. The Binance scan ranks the 100 highest-volume eligible USDT pairs and refreshes every five minutes; the altcoin index refreshes every minute. The page reconnects automatically if the WebSocket disconnects; no API key or build step is required.
 
 Run it locally from the project root:
 
