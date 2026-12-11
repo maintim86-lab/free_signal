@@ -51,7 +51,9 @@ function setPrice(symbol, price, open24h, timestamp = new Date()) {
     second: '2-digit',
   }).format(timestamp);
   timeEl.textContent = `Updated ${time}`;
-  updatedAtEl.textContent = `Last tick ${time}`;
+  if (Number.isFinite(open24h) && open24h > 0) {
+    updatedAtEl.textContent = `Last tick ${time}`;
+  }
 }
 
 async function fetchJson(url, timeoutMs = 15000) {
