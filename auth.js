@@ -3,12 +3,18 @@ const msg = $('#auth-msg');
 let registering = false;
 
 async function api(path, body) {
-  const response = await fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const data = await response.json().catch(() => ({}));
+  let response;
+  try {
+    response = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    throw new Error("Can't reach the server. Make sure server.py is running.");
+  }
+  const data = await response.json().catch(() => null);
+  if (!data) throw new Error(`The server API isn't responding (HTTP ${response.status}). Static hosts such as GitHub Pages can't run server.py.`);
   if (!response.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
   return data;
 }
