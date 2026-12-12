@@ -1,73 +1,101 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#0a1818" />
-    <link rel="icon" href="logo-mark.png" />
-    <title>Admin — Free Signal</title>
-    <link rel="stylesheet" href="styles.css" />
-    <link rel="stylesheet" href="extras.css" />
-    <script src="posts.js" defer></script>
-    <script src="admin.js" defer></script>
-  </head>
-  <body>
-    <div class="page-shell">
-      <header class="topbar">
-        <a class="brand" href="./" aria-label="Free Signal home">
-          <img class="brand-logo" src="logo-mark.png" alt="" />
-          <span>free<span class="brand-accent">signal</span></span>
-        </a>
-        <div class="topbar-actions">
-          <a class="nav-link" href="./">View site</a>
-          <button class="link-btn" type="button" id="logout">Log out</button>
-        </div>
-      </header>
-      <main>
-        <section class="panel auth-card" id="gate" hidden>
-          <h1>✍️ Admin portal</h1>
-          <form id="gate-form" novalidate>
-            <label>Admin password
-              <input id="admin-pw" type="password" autocomplete="current-password" required />
-            </label>
-            <p class="form-msg" id="gate-msg" role="alert"></p>
-            <button class="btn" type="submit">Enter</button>
-          </form>
-        </section>
-        <div id="dash" hidden>
-        <section class="panel">
-          <h2>Post an update</h2>
-          <form id="post-form" novalidate>
-            <label>Type
-              <select id="kind">
-                <option value="signal">Signal</option>
-                <option value="blog">Blog</option>
-                <option value="update">Update</option>
-              </select>
-            </label>
-            <label>Title <input id="title" maxlength="120" required /></label>
-            <div id="signal-fields" class="grid-fields">
-              <label>Coin <input id="coin" placeholder="BTC" maxlength="12" /></label>
-              <label>Direction
-                <select id="direction"><option value="long">Long</option><option value="short">Short</option></select>
-              </label>
-              <label>Entry <input id="entry" inputmode="decimal" /></label>
-              <label>Stop loss <input id="sl" inputmode="decimal" /></label>
-              <label>TP1 <input id="tp1" inputmode="decimal" /></label>
-              <label>TP2 <input id="tp2" inputmode="decimal" /></label>
-            </div>
-            <label>Message <textarea id="body" rows="5" maxlength="5000"></textarea></label>
-            <p class="form-msg" id="post-msg" role="status"></p>
-            <button class="btn" type="submit">Publish</button>
-          </form>
-        </section>
-        <section class="panel">
-          <h2>Published posts</h2>
-          <div class="feed" id="post-list"></div>
-        </section>
-      </div>
-      </main>
-    </div>
-  </body>
-</html>
-  
+const $ = (selector) => document.querySelector(selector);
+const msg = $('#post-msg');
+
+async function call(method, path, body) {
+  let response;
+  try {
+    response = await fetch(path, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (error) {
+    throw new Error("Can't reach the server. Make sure server.py is running.");
+  }
+  const data = await response.json().catch(() => null);
+  if (!data) throw new Error(`The server API isn't responding (HTTP ${response.status}). Static hosts such as GitHub Pages can't run server.py.`);
+  if (!response.ok) {
+    const failure = new Error(data.error || 'Request failed');
+    failure.status = response.status;
+    throw failure;
+  }
+  return data;
+}
+
+async function loadList() {
+  const { posts } = await call('GET', '/api/posts');
+  $('#post-list').replaceChildren(...(posts.length
+    ? posts.map((p) => renderPost(p, removePost))
+    : [el('p', 'muted', 'Nothing posted yet.')]));
+}
+
+async function removePost(post) {
+  if (!confirm(`Delete "${post.title}"?`)) return;
+  try {
+    await call('DELETE', `/api/posts/${post.id}`);
+    loadList();
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+$('#kind').addEventListener('change', () => {
+  $('#signal-fields').hidden = $('#kind').value !== 'signal';
+});
+
+$('#post-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  msg.className = 'form-msg';
+  msg.textContent = '';
+  const body = { kind: $('#kind').value, title: $('#title').value, body: $('#body').value };
+  if (body.kind === 'signal') {
+    ['coin', 'direction', 'entry', 'sl', 'tp1', 'tp2'].forEach((key) => { body[key] = $(`#${key}`).value; });
+  }
+  try {
+    await call('POST', '/api/posts', body);
+    event.target.reset();
+    $('#signal-fields').hidden = false;
+    msg.className = 'form-msg ok';
+    msg.textContent = 'Published.';
+    loadList();
+  } catch (error) {
+    if (error.status === 403) {
+      show(false);
+      $('#gate-msg').textContent = 'Session expired. Enter your password again.';
+      return;
+    }
+    msg.textContent = error.message;
+  }
+});
+
+$('#logout').addEventListener('click', async () => {
+  await call('POST', '/api/logout', {}).catch(() => {});
+  location.href = './';
+});
+
+function show(isAdmin) {
+  $('#gate').hidden = isAdmin;
+  $('#dash').hidden = !isAdmin;
+  if (isAdmin) loadList();
+}
+
+$('#gate-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('#gate-msg').textContent = '';
+  try {
+    await call('POST', '/api/admin-login', { password: $('#admin-pw').value });
+    $('#admin-pw').value = '';
+    show(true);
+  } catch (error) {
+    $('#gate-msg').textContent = error.message;
+  }
+});
+
+(async () => {
+  let isAdmin = false;
+  try {
+    const { user } = await call('GET', '/api/me');
+    isAdmin = Boolean(user) && user.role === 'admin';
+  } catch (error) { /* server not reachable: show the gate */ }
+  show(isAdmin);
+})();
