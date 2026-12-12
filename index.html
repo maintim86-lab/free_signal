@@ -3,25 +3,30 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#0b1014" />
+    <meta name="theme-color" content="#0a1818" />
     <meta
       name="description"
       content="Live BTC, ETH, and SOL prices with 24-hour market changes."
     />
+    <link rel="icon" href="logo-mark.png" />
     <title>Free Signal — Live Markets</title>
     <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="extras.css" />
+    <script src="posts.js" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
     <div class="page-shell">
       <header class="topbar">
         <a class="brand" href="./" aria-label="Free Signal home">
-          <span class="brand-mark" aria-hidden="true">F</span>
+          <img class="brand-logo" src="logo-mark.png" alt="" />
           <span>free<span class="brand-accent">signal</span></span>
         </a>
+        <div class="topbar-actions"><a class="nav-link" id="auth-link" href="login.html">Sign in</a>
         <div class="connection" id="connection" data-state="connecting" role="status" aria-live="polite">
           <span class="connection-dot" aria-hidden="true"></span>
           <span id="connection-label">Connecting to market</span>
+        </div>
         </div>
       </header>
 
@@ -119,6 +124,29 @@
           </article>
         </section>
 
+        <section class="movers" aria-labelledby="movers-title">
+          <div class="section-heading">
+            <div><h2 id="movers-title">Top 10 movers</h2><p>Top 100 Binance USDT pairs by volume · UTC-5 day</p></div>
+          </div>
+          <div class="movers-grid">
+            <article class="insight-card"><h3>Gainers</h3><ol class="mover-list" id="gainers-list"><li class="muted">Loading…</li></ol></article>
+            <article class="insight-card"><h3>Losers</h3><ol class="mover-list" id="losers-list"><li class="muted">Loading…</li></ol></article>
+          </div>
+        </section>
+
+        <section class="feed-section" aria-labelledby="feed-title">
+          <div class="section-heading">
+            <div><h2 id="feed-title">Signals &amp; blog</h2><p>Latest posts from the Free Signal team</p></div>
+          </div>
+          <div class="tabs" role="group" aria-label="Filter posts">
+            <button class="tab" type="button" data-kind="all" aria-pressed="true">All</button>
+            <button class="tab" type="button" data-kind="signal" aria-pressed="false">Signals</button>
+            <button class="tab" type="button" data-kind="blog" aria-pressed="false">Blog</button>
+            <button class="tab" type="button" data-kind="update" aria-pressed="false">Updates</button>
+          </div>
+          <div class="feed" id="post-feed" aria-live="polite"><p class="muted">Loading posts…</p></div>
+        </section>
+
         <aside class="notice">
           <span class="notice-icon" aria-hidden="true">i</span>
           <p>Prices are provided by Coinbase; index data by CoinGecko; and the gainer scan by Binance. Figures may differ across exchanges. Crypto is volatile; this page is for information only, not financial advice.</p>
@@ -131,4 +159,5 @@
       </footer>
     </div>
   </body>
-</html>
+              </html>
+  
