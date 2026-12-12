@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0a1818" />
+    <link rel="icon" href="logo-mark.png" />
+    <title>Sign in — Free Signal</title>
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="extras.css" />
+    <script src="auth.js" defer></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Free Signal home">
+          <img class="brand-logo" src="logo-mark.png" alt="" />
+          <span>free<span class="brand-accent">signal</span></span>
+        </a>
+      </header>
+      <main>
+        <form class="panel auth-card" id="auth-form" novalidate>
+          <img class="auth-logo" src="logo-full.jpg" alt="Free Signals" />
+          <h1 id="auth-title">Sign in</h1>
+          <label>Phone number
+            <input id="phone" type="tel" autocomplete="tel" placeholder="0712 345 678 or +254712345678" required />
+          </label>
+          <label>Password
+            <input id="password" type="password" autocomplete="current-password" required />
+          </label>
+          <p class="form-msg" id="auth-msg" role="alert"></p>
+          <button class="btn" type="submit" id="auth-submit">Sign in</button>
+          <p><button class="link-btn" type="button" id="auth-toggle">New here? Create an account</button></p>
+        </form>
+      </main>
+    </div>
+  </body>
+</html>
