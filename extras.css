@@ -50,3 +50,15 @@ body { background: radial-gradient(ellipse at 50% 0%, #14302d 0%, var(--fs-bg) 6
 .auth-card { max-width: 400px; margin: 48px auto; }
 .form-msg { min-height: 1.2em; color: #ff5d6c; font-size: .85rem; }
 .form-msg.ok { color: var(--fs-green); }
+
+.admin-btn { font-size: 1.15rem; line-height: 1; text-decoration: none; padding: 7px 10px; border: 1px solid var(--fs-border); border-radius: 10px; background: var(--fs-surface); }
+.admin-btn:hover { border-color: var(--fs-green); }
+.premium { margin-top: 40px; }
+.premium-card { display: grid; gap: 14px; background: linear-gradient(135deg, #12302c, var(--fs-surface)); border: 1px solid var(--fs-green); border-radius: 16px; padding: 22px; box-shadow: 0 0 24px rgba(20, 229, 122, .12); }
+.premium-card h2 { margin: 10px 0 4px; }
+.premium-card p { margin: 0; }
+.price { color: var(--fs-green); font-weight: 800; }
+.pay-box { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.pay-box code { flex: 1 1 260px; word-break: break-all; background: var(--fs-bg); border: 1px solid var(--fs-border); border-radius: 10px; padding: 10px 12px; font-size: .85rem; }
+.pay-note { color: var(--fs-muted); font-size: .8rem; }
+                                    
