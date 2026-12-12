@@ -7,8 +7,8 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # ---- Settings (override with environment variables) ----
-ADMIN_PHONE = os.environ.get("ADMIN_PHONE", "+254700000000")  # <- set YOUR admin phone number
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "Thisisme@254")
+ADMIN_PHONE = os.environ.get("ADMIN_PHONE")  # <- set YOUR admin phone number
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
 COUNTRY_CODE = os.environ.get("COUNTRY_CODE", "254")  # so "0712..." becomes "+254712..."
 HOST, PORT = os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", "8000"))
 
