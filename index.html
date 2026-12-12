@@ -22,7 +22,7 @@
           <img class="brand-logo" src="logo-mark.png" alt="" />
           <span>free<span class="brand-accent">signal</span></span>
         </a>
-        <div class="topbar-actions"><a class="nav-link" id="auth-link" href="login.html">Sign in</a>
+        <div class="topbar-actions"><a class="admin-btn" href="admin.html" title="Admin portal" aria-label="Admin portal">✍️</a><a class="nav-link" id="auth-link" href="login.html">Sign in</a>
         <div class="connection" id="connection" data-state="connecting" role="status" aria-live="polite">
           <span class="connection-dot" aria-hidden="true"></span>
           <span id="connection-label">Connecting to market</span>
@@ -134,6 +134,22 @@
           </div>
         </section>
 
+        <section class="premium" aria-labelledby="premium-title">
+          <div class="premium-card">
+            <div>
+              <span class="market-tag">Premium</span>
+              <h2 id="premium-title">Premium signals for <span class="price">$1</span></h2>
+              <p>Pay $1 in USDT to this address to get premium signals.</p>
+            </div>
+            <div class="pay-box">
+              <code id="pay-address">0xf07bc7e6cd591beacaa867a19dde34e6ae68ec2e</code>
+              <button class="btn" type="button" id="copy-address">Copy address</button>
+            </div>
+            <p class="pay-note" id="pay-network" hidden></p>
+            <p class="pay-note">Send only to this address and double-check the network before paying. Crypto payments can't be reversed.</p>
+          </div>
+        </section>
+
         <section class="feed-section" aria-labelledby="feed-title">
           <div class="section-heading">
             <div><h2 id="feed-title">Signals &amp; blog</h2><p>Latest posts from the Free Signal team</p></div>
@@ -159,5 +175,5 @@
       </footer>
     </div>
   </body>
-              </html>
-            
+                </html>
+  
