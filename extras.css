@@ -1,0 +1,52 @@
+/* Free Signals theme: deep teal-black + neon green, matched to the logo */
+:root { --fs-bg: #0a1818; --fs-surface: #10262a; --fs-border: #1b3a38; --fs-green: #14e57a; --fs-glow: #61ffa6; --fs-muted: #8fb0a8; }
+body { background: radial-gradient(ellipse at 50% 0%, #14302d 0%, var(--fs-bg) 60%) fixed; }
+.brand-logo { width: 34px; height: 36px; object-fit: contain; filter: drop-shadow(0 0 8px rgba(20, 229, 122, .35)); }
+.brand { display: inline-flex; align-items: center; gap: 10px; }
+.brand-accent, .intro h1 span, .eyebrow { color: var(--fs-green); }
+.eyebrow-line { background: var(--fs-green); }
+.coin-card, .insight-card, .notice { background: var(--fs-surface); border-color: var(--fs-border); }
+.market-tag { color: var(--fs-glow); border-color: var(--fs-border); }
+.connection[data-state="live"] .connection-dot { background: var(--fs-green); box-shadow: 0 0 10px var(--fs-green); }
+.auth-logo { display: block; width: 150px; height: 150px; margin: 0 auto 8px; border-radius: 24px; }
+[hidden] { display: none !important; }
+.topbar-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.nav-link, .link-btn { color: var(--fs-muted); background: none; border: 0; padding: 0; font: inherit; font-size: .9rem; cursor: pointer; text-decoration: none; }
+.nav-link:hover, .link-btn:hover { color: #fff; }
+.link-btn.danger { color: #ff5d6c; margin-top: 10px; }
+.muted { color: var(--fs-muted); }
+
+.movers, .feed-section { margin-top: 40px; }
+.movers-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 16px; }
+.mover-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.mover-list li { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, .06); font-variant-numeric: tabular-nums; }
+.mover-list li:first-child { border-top: 0; }
+.mover-list [data-direction="up"] { color: var(--fs-green); }
+.mover-list [data-direction="down"] { color: #ff5d6c; }
+
+.tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; }
+.tab { background: var(--fs-surface); border: 1px solid var(--fs-border); color: var(--fs-muted); border-radius: 999px; padding: 6px 14px; font: inherit; font-size: .85rem; cursor: pointer; }
+.tab[aria-pressed="true"] { background: var(--fs-green); border-color: var(--fs-green); color: var(--fs-bg); }
+
+.feed { display: grid; gap: 14px; }
+.post-card { background: var(--fs-surface); border: 1px solid var(--fs-border); border-radius: 14px; padding: 18px; }
+.post-card h3 { margin: 10px 0 6px; font-size: 1.05rem; }
+.post-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.post-time { margin-left: auto; color: var(--fs-muted); font-size: .8rem; }
+.post-dir { font-weight: 700; font-size: .8rem; }
+.post-dir.long { color: var(--fs-green); }
+.post-dir.short { color: #ff5d6c; }
+.levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 10px; margin: 12px 0; }
+.levels dt { color: var(--fs-muted); font-size: .75rem; }
+.levels dd { margin: 2px 0 0; font-weight: 600; }
+.post-body { white-space: pre-wrap; color: #c5d0da; margin: 8px 0 0; line-height: 1.55; }
+
+.panel { background: var(--fs-surface); border: 1px solid var(--fs-border); border-radius: 16px; padding: 22px; margin: 24px 0; }
+.panel label { display: block; margin: 0 0 14px; font-size: .85rem; color: var(--fs-muted); }
+.panel input, .panel select, .panel textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; padding: 11px 12px; background: var(--fs-bg); border: 1px solid var(--fs-border); border-radius: 10px; color: #e6edf3; font: inherit; }
+.panel input:focus, .panel select:focus, .panel textarea:focus { outline: 2px solid var(--fs-green); outline-offset: 1px; }
+.grid-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0 12px; }
+.btn { background: var(--fs-green); color: #04140c; border: 0; border-radius: 10px; padding: 11px 20px; font: inherit; font-weight: 700; cursor: pointer; }
+.auth-card { max-width: 400px; margin: 48px auto; }
+.form-msg { min-height: 1.2em; color: #ff5d6c; font-size: .85rem; }
+.form-msg.ok { color: var(--fs-green); }
