@@ -24,6 +24,17 @@
         </div>
       </header>
       <main>
+        <section class="panel auth-card" id="gate" hidden>
+          <h1>✍️ Admin portal</h1>
+          <form id="gate-form" novalidate>
+            <label>Admin password
+              <input id="admin-pw" type="password" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="current-password" required />
+            </label>
+            <p class="form-msg" id="gate-msg" role="alert"></p>
+            <button class="btn" type="submit">Enter</button>
+          </form>
+        </section>
+        <div id="dash" hidden>
         <section class="panel">
           <h2>Post an update</h2>
           <form id="post-form" novalidate>
@@ -54,7 +65,9 @@
           <h2>Published posts</h2>
           <div class="feed" id="post-list"></div>
         </section>
+      </div>
       </main>
     </div>
   </body>
-</html>
+  </html>
+  
