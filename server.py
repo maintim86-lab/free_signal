@@ -173,6 +173,21 @@ class Handler(BaseHTTPRequestHandler):
             cookie = f"sid={tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age={7 * 86400}{secure}"
             return self.send(200, {"user": {"phone": r["phone"], "role": r["role"]}}, headers=[("Set-Cookie", cookie)])
 
+        if path == "/api/admin-login":
+            key = (self.client_address[0], "admin")
+            if throttled(key):
+                return self.send(429, {"error": "Too many attempts. Try again in a few minutes."})
+            if not hmac.compare_digest(str(d.get("password", "")).encode(), ADMIN_PASSWORD.encode()):
+                FAILS.setdefault(key, []).append(time.time())
+                return self.send(401, {"error": "Wrong password."})
+            with db() as c:
+                r = c.execute("SELECT * FROM users WHERE role='admin'").fetchone()
+                tok = secrets.token_urlsafe(32)
+                c.execute("INSERT INTO sessions VALUES(?,?,?)", (tok, r["id"], int(time.time()) + 7 * 86400))
+            secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+            cookie = f"sid={tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age={7 * 86400}{secure}"
+            return self.send(200, {"user": {"phone": r["phone"], "role": "admin"}}, headers=[("Set-Cookie", cookie)])
+
         if path == "/api/logout":
             t = self.token()
             if t:
@@ -213,3 +228,4 @@ if __name__ == "__main__":
     init()
     print(f"Free Signal running on http://localhost:{PORT}  (admin phone: {norm_phone(ADMIN_PHONE)})")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+        
