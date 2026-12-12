@@ -215,6 +215,7 @@ async function loadBinanceTopGainer() {
     });
     const results = ranked.filter(Boolean).sort((left, right) => right.change - left.change);
     if (!results.length) throw new Error('No daily candles were available for the selected pairs.');
+    renderMovers(results);
 
     const winner = results[0];
     const symbol = winner.symbol.slice(0, -4);
@@ -236,6 +237,27 @@ async function loadBinanceTopGainer() {
       ? 'Refresh failed · showing last result'
       : 'Binance data unavailable · retrying';
   }
+}
+
+function renderMovers(results) {
+  const seen = new Set();
+  const unique = results.filter((r) => !seen.has(r.symbol) && seen.add(r.symbol));
+  const fill = (selector, rows) => {
+    rows = rows.length ? rows : [null];
+    document.querySelector(selector).replaceChildren(...rows.map((r) => {
+      const li = document.createElement('li');
+      if (!r) { li.className = 'muted'; li.textContent = 'None right now'; return li; }
+      const name = document.createElement('span');
+      name.textContent = r.symbol.slice(0, -4);
+      const pct = document.createElement('span');
+      pct.dataset.direction = r.change > 0 ? 'up' : 'down';
+      pct.textContent = `${r.change > 0 ? '+' : ''}${r.change.toFixed(2)}%`;
+      li.append(name, pct);
+      return li;
+    }));
+  };
+  fill('#gainers-list', unique.filter((r) => r.change > 0).slice(0, 10));
+  fill('#losers-list', unique.filter((r) => r.change < 0).slice(-10).reverse());
 }
 
 function connect() {
@@ -296,3 +318,53 @@ loadBinanceTopGainer();
 connect();
 setInterval(loadAltcoinIndex, 60_000);
 setInterval(loadBinanceTopGainer, 5 * 60_000);
+
+const postFeed = document.querySelector('#post-feed');
+let allPosts = [];
+let activeKind = 'all';
+
+function renderFeed() {
+  const rows = allPosts.filter((p) => activeKind === 'all' || p.kind === activeKind);
+  postFeed.replaceChildren(...(rows.length ? rows.map((p) => renderPost(p)) : [el('p', 'muted', 'No posts yet.')]));
+}
+
+async function loadPosts() {
+  try {
+    allPosts = (await fetchJson('/api/posts')).posts;
+    renderFeed();
+  } catch (error) {
+    console.warn('Could not load posts:', error);
+    if (!allPosts.length) postFeed.replaceChildren(el('p', 'muted', 'Posts are unavailable right now.'));
+  }
+}
+
+document.querySelectorAll('.tab').forEach((tab) => tab.addEventListener('click', () => {
+  activeKind = tab.dataset.kind;
+  document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-pressed', String(t === tab)));
+  renderFeed();
+}));
+
+async function initAuthLink() {
+  const link = document.querySelector('#auth-link');
+  try {
+    const { user } = await fetchJson('/api/me');
+    if (user && user.role === 'admin') {
+      link.textContent = 'Admin dashboard';
+      link.href = 'admin.html';
+    } else if (user) {
+      link.textContent = 'Log out';
+      link.addEventListener('click', async (event) => {
+        event.preventDefault();
+        await fetch('/api/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        location.reload();
+      });
+    }
+  } catch (error) {
+    console.warn('Auth status unavailable (is server.py running?):', error);
+  }
+}
+
+loadPosts();
+initAuthLink();
+setInterval(loadPosts, 60_000);
+      
