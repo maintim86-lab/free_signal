@@ -2,13 +2,13 @@
 """Free Signal server: serves the site plus a small JSON API. Stdlib only.
 Run:  python server.py   then open http://localhost:8000
 """
-import hashlib, hmac, json, os, re, secrets, sqlite3, time
+import contextlib, hashlib, hmac, json, os, re, secrets, sqlite3, time, traceback
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # ---- Settings (override with environment variables) ----
 ADMIN_PHONE = os.environ.get("ADMIN_PHONE", "+254700000000")  # <- set YOUR admin phone number
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")  # set this in your host's environment variables
+ADMIN_PASSWORD = (os.environ.get("ADMIN_PASSWORD") or "").strip()  # set this in your host's environment variables
 if not ADMIN_PASSWORD:
     raise SystemExit("ADMIN_PASSWORD is not set. Add it to your host's environment variables (or run: export ADMIN_PASSWORD='...').")
 COUNTRY_CODE = os.environ.get("COUNTRY_CODE", "254")  # so "0712..." becomes "+254712..."
@@ -23,10 +23,15 @@ KINDS = ("signal", "blog", "update")
 FAILS = {}
 
 
+@contextlib.contextmanager
 def db():
-    c = sqlite3.connect(DB)
+    c = sqlite3.connect(DB, timeout=10)
     c.row_factory = sqlite3.Row
-    return c
+    try:
+        yield c
+        c.commit()
+    finally:
+        c.close()
 
 
 def hash_pw(pw, salt=None):
@@ -92,6 +97,33 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def ip(self):
+        # Behind a host's proxy every visitor shares one socket IP, so use the address the proxy appended.
+        fwd = self.headers.get("X-Forwarded-For", "")
+        return fwd.split(",")[-1].strip() or self.client_address[0]
+
+    def _safe(self, fn):
+        try:
+            fn()
+        except Exception:
+            traceback.print_exc()
+            try:
+                self.send(500, {"error": "Server error. Check the server logs."})
+            except Exception:
+                pass
+
+    def do_GET(self):
+        self._safe(self._get)
+
+    def do_POST(self):
+        self._safe(self._post)
+
+    def do_DELETE(self):
+        self._safe(self._delete)
+
+    def do_HEAD(self):
+        self.send(200, b"", "text/plain")
+
     def token(self):
         m = cookies.SimpleCookie(self.headers.get("Cookie", "")).get("sid")
         return m.value if m else None
@@ -122,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return None
 
-    def do_GET(self):
+    def _get(self):
         path = self.path.split("?")[0]
         if path == "/api/me":
             u = self.user()
@@ -137,14 +169,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, f.read(), TYPES[os.path.splitext(name)[1]])
         self.send(404, {"error": "Not found"})
 
-    def do_POST(self):
+    def _post(self):
         path = self.path.split("?")[0]
         d = self.json_body()
         if d is None:
             return self.send(400, {"error": "Bad request."})
 
         if path == "/api/register":
-            phone, pw = norm_phone(d.get("phone")), str(d.get("password", ""))
+            phone, pw = norm_phone(d.get("phone")), str(d.get("password", "")).strip()
             if not phone:
                 return self.send(400, {"error": "Enter a valid phone number."})
             if len(pw) < 8:
@@ -158,8 +190,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(201, {"ok": True})
 
         if path == "/api/login":
-            phone, pw = norm_phone(d.get("phone")), str(d.get("password", ""))
-            key = (self.client_address[0], phone)
+            phone, pw = norm_phone(d.get("phone")), str(d.get("password", "")).strip()
+            key = (self.ip(), phone)
             if throttled(key):
                 return self.send(429, {"error": "Too many attempts. Try again in a few minutes."})
             with db() as c:
@@ -174,12 +206,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"user": {"phone": r["phone"], "role": r["role"]}}, headers=[("Set-Cookie", cookie)])
 
         if path == "/api/admin-login":
-            key = (self.client_address[0], "admin")
+            key = (self.ip(), "admin")
             if throttled(key):
                 return self.send(429, {"error": "Too many attempts. Try again in a few minutes."})
-            if not hmac.compare_digest(str(d.get("password", "")).encode(), ADMIN_PASSWORD.encode()):
+            if not hmac.compare_digest(str(d.get("password", "")).strip().encode(), ADMIN_PASSWORD.encode()):
                 FAILS.setdefault(key, []).append(time.time())
                 return self.send(401, {"error": "Wrong password."})
+            FAILS.pop(key, None)
             with db() as c:
                 r = c.execute("SELECT * FROM users WHERE role='admin'").fetchone()
                 tok = secrets.token_urlsafe(32)
@@ -213,7 +246,7 @@ class Handler(BaseHTTPRequestHandler):
 
         self.send(404, {"error": "Not found"})
 
-    def do_DELETE(self):
+    def _delete(self):
         m = re.fullmatch(r"/api/posts/(\d+)", self.path.split("?")[0])
         if not m or "application/json" not in self.headers.get("Content-Type", ""):
             return self.send(400, {"error": "Bad request."})
@@ -228,4 +261,4 @@ if __name__ == "__main__":
     init()
     print(f"Free Signal running on http://localhost:{PORT}  (admin phone: {norm_phone(ADMIN_PHONE)})")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
-        
+    
