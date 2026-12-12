@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Free Signal server: serves the site plus a small JSON API. Stdlib only.
+Run:  python server.py   then open http://localhost:8000
+"""
+import hashlib, hmac, json, os, re, secrets, sqlite3, time
+from http import cookies
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+# ---- Settings (override with environment variables) ----
+ADMIN_PHONE = os.environ.get("ADMIN_PHONE", "+254700000000")  # <- set YOUR admin phone number
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "Thisisme@254")
+COUNTRY_CODE = os.environ.get("COUNTRY_CODE", "254")  # so "0712..." becomes "+254712..."
+HOST, PORT = os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", "8000"))
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DB = os.environ.get("DB_PATH", os.path.join(HERE, "freesignal.db"))
+TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+FILES = {"index.html", "app.js", "posts.js", "styles.css", "extras.css",
+         "login.html", "auth.js", "admin.html", "admin.js", "logo-mark.png", "logo-full.jpg"}
+KINDS = ("signal", "blog", "update")
+FAILS = {}
+
+
+def db():
+    c = sqlite3.connect(DB)
+    c.row_factory = sqlite3.Row
+    return c
+
+
+def hash_pw(pw, salt=None):
+    salt = salt or secrets.token_bytes(16)
+    return salt.hex() + ":" + hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 200_000).hex()
+
+
+def check_pw(pw, stored):
+    salt, h = stored.split(":")
+    calc = hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(salt), 200_000).hex()
+    return hmac.compare_digest(calc, h)
+
+
+def norm_phone(p):
+    p = re.sub(r"[\s\-()]", "", str(p or ""))
+    if p.startswith("00"):
+        p = "+" + p[2:]
+    if p.startswith("0"):
+        p = "+" + COUNTRY_CODE + p[1:]
+    elif not p.startswith("+"):
+        p = "+" + p
+    return p if re.fullmatch(r"\+\d{8,15}", p) else None
+
+
+def throttled(key):
+    now = time.time()
+    FAILS[key] = [t for t in FAILS.get(key, []) if now - t < 300]
+    return len(FAILS[key]) >= 8
+
+
+def init():
+    phone = norm_phone(ADMIN_PHONE)
+    with db() as c:
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, phone TEXT UNIQUE, pw TEXT,
+            role TEXT DEFAULT 'user', created INTEGER);
+        CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER, expires INTEGER);
+        CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY, kind TEXT, title TEXT, body TEXT,
+            coin TEXT, direction TEXT, entry TEXT, sl TEXT, tp1 TEXT, tp2 TEXT, created INTEGER);
+        """)
+        # The admin account always matches ADMIN_PHONE / ADMIN_PASSWORD (re-synced at every start).
+        c.execute("UPDATE users SET role='user' WHERE role='admin' AND phone!=?", (phone,))
+        c.execute("""INSERT INTO users(phone,pw,role,created) VALUES(?,?,'admin',?)
+                     ON CONFLICT(phone) DO UPDATE SET pw=excluded.pw, role='admin'""",
+                  (phone, hash_pw(ADMIN_PASSWORD), int(time.time())))
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "FreeSignal"
+
+    def log_message(self, *args):
+        pass
+
+    def send(self, code, data=None, ctype="application/json", headers=()):
+        body = data if isinstance(data, bytes) else json.dumps(data if data is not None else {}).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for k, v in headers:
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def token(self):
+        m = cookies.SimpleCookie(self.headers.get("Cookie", "")).get("sid")
+        return m.value if m else None
+
+    def user(self):
+        t = self.token()
+        if not t:
+            return None
+        with db() as c:
+            return c.execute("""SELECT u.id, u.phone, u.role FROM sessions s JOIN users u ON u.id=s.user_id
+                                WHERE s.token=? AND s.expires>?""", (t, int(time.time()))).fetchone()
+
+    def admin(self):
+        u = self.user()
+        if not u or u["role"] != "admin":
+            self.send(403, {"error": "Admin only."})
+            return None
+        return u
+
+    def json_body(self):
+        # Requiring a JSON content type also blocks cross-site form posts.
+        if "application/json" not in self.headers.get("Content-Type", ""):
+            return None
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+            d = json.loads(self.rfile.read(n) or b"{}") if n <= 20000 else None
+            return d if isinstance(d, dict) else None
+        except ValueError:
+            return None
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/api/me":
+            u = self.user()
+            return self.send(200, {"user": {"phone": u["phone"], "role": u["role"]} if u else None})
+        if path == "/api/posts":
+            with db() as c:
+                rows = c.execute("SELECT * FROM posts ORDER BY id DESC LIMIT 100").fetchall()
+            return self.send(200, {"posts": [dict(r) for r in rows]})
+        name = "index.html" if path == "/" else path.lstrip("/")
+        if name in FILES and os.path.isfile(os.path.join(HERE, name)):
+            with open(os.path.join(HERE, name), "rb") as f:
+                return self.send(200, f.read(), TYPES[os.path.splitext(name)[1]])
+        self.send(404, {"error": "Not found"})
+
+    def do_POST(self):
+        path = self.path.split("?")[0]
+        d = self.json_body()
+        if d is None:
+            return self.send(400, {"error": "Bad request."})
+
+        if path == "/api/register":
+            phone, pw = norm_phone(d.get("phone")), str(d.get("password", ""))
+            if not phone:
+                return self.send(400, {"error": "Enter a valid phone number."})
+            if len(pw) < 8:
+                return self.send(400, {"error": "Password must be at least 8 characters."})
+            try:
+                with db() as c:
+                    c.execute("INSERT INTO users(phone,pw,created) VALUES(?,?,?)",
+                              (phone, hash_pw(pw), int(time.time())))
+            except sqlite3.IntegrityError:
+                return self.send(409, {"error": "That phone number is already registered."})
+            return self.send(201, {"ok": True})
+
+        if path == "/api/login":
+            phone, pw = norm_phone(d.get("phone")), str(d.get("password", ""))
+            key = (self.client_address[0], phone)
+            if throttled(key):
+                return self.send(429, {"error": "Too many attempts. Try again in a few minutes."})
+            with db() as c:
+                r = c.execute("SELECT * FROM users WHERE phone=?", (phone,)).fetchone() if phone else None
+                if not r or not check_pw(pw, r["pw"]):
+                    FAILS.setdefault(key, []).append(time.time())
+                    return self.send(401, {"error": "Wrong phone number or password."})
+                tok = secrets.token_urlsafe(32)
+                c.execute("INSERT INTO sessions VALUES(?,?,?)", (tok, r["id"], int(time.time()) + 7 * 86400))
+            secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+            cookie = f"sid={tok}; HttpOnly; SameSite=Lax; Path=/; Max-Age={7 * 86400}{secure}"
+            return self.send(200, {"user": {"phone": r["phone"], "role": r["role"]}}, headers=[("Set-Cookie", cookie)])
+
+        if path == "/api/logout":
+            t = self.token()
+            if t:
+                with db() as c:
+                    c.execute("DELETE FROM sessions WHERE token=?", (t,))
+            return self.send(200, {"ok": True}, headers=[("Set-Cookie", "sid=; HttpOnly; Path=/; Max-Age=0")])
+
+        if path == "/api/posts":
+            if not self.admin():
+                return
+            kind = d.get("kind")
+            title = str(d.get("title", "")).strip()[:120]
+            if kind not in KINDS or not title:
+                return self.send(400, {"error": "Choose a type and enter a title."})
+            f = lambda k, n=30: str(d.get(k, "")).strip()[:n] if kind == "signal" else ""
+            direction = f("direction") if f("direction") in ("long", "short") else ""
+            with db() as c:
+                cur = c.execute("""INSERT INTO posts(kind,title,body,coin,direction,entry,sl,tp1,tp2,created)
+                                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                                (kind, title, str(d.get("body", "")).strip()[:5000], f("coin").upper(), direction,
+                                 f("entry"), f("sl"), f("tp1"), f("tp2"), int(time.time())))
+            return self.send(201, {"id": cur.lastrowid})
+
+        self.send(404, {"error": "Not found"})
+
+    def do_DELETE(self):
+        m = re.fullmatch(r"/api/posts/(\d+)", self.path.split("?")[0])
+        if not m or "application/json" not in self.headers.get("Content-Type", ""):
+            return self.send(400, {"error": "Bad request."})
+        if not self.admin():
+            return
+        with db() as c:
+            c.execute("DELETE FROM posts WHERE id=?", (int(m.group(1)),))
+        self.send(200, {"ok": True})
+
+
+if __name__ == "__main__":
+    init()
+    print(f"Free Signal running on http://localhost:{PORT}  (admin phone: {norm_phone(ADMIN_PHONE)})")
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
