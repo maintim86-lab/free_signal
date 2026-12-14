@@ -1,0 +1,72 @@
+[
+  {
+    "id": 1797290776710,
+    "kind": "signal",
+    "title": "Signal 1",
+    "body": "",
+    "coin": "",
+    "direction": "",
+    "entry": "",
+    "sl": "",
+    "tp1": "",
+    "tp2": "",
+    "image": null,
+    "created": 1797290776
+  },
+  {
+    "id": 1797290776711,
+    "kind": "signal",
+    "title": "Signal 2",
+    "body": "",
+    "coin": "",
+    "direction": "",
+    "entry": "",
+    "sl": "",
+    "tp1": "",
+    "tp2": "",
+    "image": null,
+    "created": 1797290776
+  },
+  {
+    "id": 1797290776712,
+    "kind": "signal",
+    "title": "Signal 3",
+    "body": "",
+    "coin": "",
+    "direction": "",
+    "entry": "",
+    "sl": "",
+    "tp1": "",
+    "tp2": "",
+    "image": null,
+    "created": 1797290776
+  },
+  {
+    "id": 1797290776713,
+    "kind": "signal",
+    "title": "Signal 4",
+    "body": "",
+    "coin": "",
+    "direction": "",
+    "entry": "",
+    "sl": "",
+    "tp1": "",
+    "tp2": "",
+    "image": null,
+    "created": 1797290776
+  },
+  {
+    "id": 1797290776714,
+    "kind": "signal",
+    "title": "Signal 5",
+    "body": "",
+    "coin": "",
+    "direction": "",
+    "entry": "",
+    "sl": "",
+    "tp1": "",
+    "tp2": "",
+    "image": null,
+    "created": 1797290776
+  }
+]
