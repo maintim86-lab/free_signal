@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import sqlite3
@@ -12,11 +13,7 @@ from telegram.ext import (
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
-)import asyncio
-import os
-from telegram import Update
-from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
-from btc_agent import get_btc_1h_signal
+)
 
 logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
@@ -75,10 +72,34 @@ def home_keyboard() -> InlineKeyboardMarkup:
     buttons = [
         [InlineKeyboardButton("Free signals", callback_data="free")],
         [InlineKeyboardButton("Premium signals", callback_data="premium")],
+        [InlineKeyboardButton("BTC 1H signal", callback_data="btc")],
     ]
     if DONATION_URL:
         buttons.append([InlineKeyboardButton("Donate", url=DONATION_URL)])
     return InlineKeyboardMarkup(buttons)
+
+
+def _btc_signal_text() -> str:
+    # Imported here so the free/premium bot still runs if the ML packages are not installed.
+    try:
+        from btc_agent import get_btc_1h_signal
+    except ImportError:
+        logger.exception("btc_agent dependencies are missing")
+        return "The BTC agent is not available yet: install the packages in requirements.txt."
+    try:
+        return get_btc_1h_signal()
+    except Exception:
+        logger.exception("BTC signal failed")
+        return "The BTC signal could not be generated right now. Please try again later."
+
+
+async def btc_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    message = update.effective_message
+    if message is None:
+        return
+    waiting = await message.reply_text("Analysing BTC, one moment...")
+    text = await asyncio.to_thread(_btc_signal_text)
+    await waiting.edit_text(text, reply_markup=home_keyboard())
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -93,6 +114,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if update.message:
         await update.message.reply_text(
             "Use the buttons to view the latest signals or donation link.\n"
+            "/btc shows the BTC 1-hour AI signal.\n"
             "Admins can publish with /publish_free <message> or "
             "/publish_premium <message>."
         )
@@ -140,6 +162,12 @@ async def handle_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
             return
         content = get_signal("premium")
         text = content or "No premium signal has been published yet. Please check back later."
+        await query.edit_message_text(text, reply_markup=home_keyboard())
+        return
+
+    if query.data == "btc":
+        await query.edit_message_text("Analysing BTC, one moment...")
+        text = await asyncio.to_thread(_btc_signal_text)
         await query.edit_message_text(text, reply_markup=home_keyboard())
         return
 
@@ -192,6 +220,7 @@ def main() -> None:
     application = Application.builder().token(token).build()
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
+    application.add_handler(CommandHandler("btc", btc_command))
     application.add_handler(CommandHandler("publish_free", publish_free))
     application.add_handler(CommandHandler("publish_premium", publish_premium))
     application.add_handler(CallbackQueryHandler(handle_button))
