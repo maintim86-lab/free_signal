@@ -17,6 +17,13 @@ function renderPost(post, onDelete) {
   }
   head.append(el('time', 'post-time', new Date(post.created * 1000).toLocaleString()));
   card.append(head, el('h3', null, post.title));
+  if (post.image) {
+    const image = el('img', 'post-image');
+    image.src = post.image;
+    image.alt = '';
+    image.loading = 'lazy';
+    card.append(image);
+  }
 
   if (post.kind === 'signal') {
     const levels = el('dl', 'levels');
@@ -36,4 +43,4 @@ function renderPost(post, onDelete) {
     card.append(button);
   }
   return card;
-}
+      }
