@@ -390,4 +390,50 @@ document.querySelector('#copy-address').addEventListener('click', async (event) 
   }
   setTimeout(() => { button.textContent = 'Copy address'; }, 2500);
 });
-      
+
+const BTC_ADVICE = {
+  LONG: 'Look for long / buy opportunities',
+  SHORT: 'Look for short / sell opportunities',
+  NEUTRAL: 'No clear edge: stay neutral',
+};
+
+async function loadBtcSignal() {
+  const status = document.querySelector('#btc-status');
+  const body = document.querySelector('#btc-body');
+  const stamp = document.querySelector('#btc-updated');
+  try {
+    const { signal, updated, error, enabled } = await fetchJson('/api/btc');
+    if (!signal) {
+      body.hidden = true;
+      status.hidden = false;
+      status.textContent = enabled
+        ? (error || 'Preparing the first signal. This can take a minute.')
+        : (error || 'The BTC signal agent is not running on this server.');
+      stamp.textContent = 'Waiting for the agent';
+      return;
+    }
+    status.hidden = true;
+    body.hidden = false;
+    const side = document.querySelector('#btc-side');
+    side.textContent = signal.side;
+    side.dataset.side = signal.side;
+    document.querySelector('#btc-price').textContent =
+      `$${signal.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    document.querySelector('#btc-direction').textContent = signal.direction === 'UP' ? 'Up ▲' : 'Down ▼';
+    document.querySelector('#btc-confidence').textContent = `${signal.confidence.toFixed(1)}%`;
+    document.querySelector('#btc-advice').textContent = BTC_ADVICE[signal.side] || '-';
+    document.querySelector('#btc-conf-fill').style.width = `${Math.min(100, signal.confidence)}%`;
+    const ageMinutes = Math.round((Date.now() / 1000 - updated) / 60);
+    stamp.textContent = ageMinutes > 150
+      ? `Updated ${ageMinutes} min ago, may be outdated`
+      : `Updated ${new Date(updated * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  } catch (error) {
+    body.hidden = true;
+    status.hidden = false;
+    status.textContent = 'The BTC signal is unavailable right now.';
+  }
+}
+
+loadBtcSignal();
+setInterval(loadBtcSignal, 5 * 60_000);
+                   
