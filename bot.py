@@ -12,7 +12,11 @@ from telegram.ext import (
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
-)
+)import asyncio
+import os
+from telegram import Update
+from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes
+from btc_agent import get_btc_1h_signal
 
 logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
