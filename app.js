@@ -331,10 +331,11 @@ function renderFeed() {
 async function loadPosts() {
   try {
     allPosts = (await fetchJson('/api/posts')).posts;
+    document.querySelector('.feed-section').hidden = false;
     renderFeed();
   } catch (error) {
     console.warn('Could not load posts:', error);
-    if (!allPosts.length) postFeed.replaceChildren(el('p', 'muted', 'Posts are unavailable right now.'));
+    document.querySelector('.feed-section').hidden = true; // no posts server: hide the section
   }
 }
 
@@ -344,28 +345,7 @@ document.querySelectorAll('.tab').forEach((tab) => tab.addEventListener('click',
   renderFeed();
 }));
 
-async function initAuthLink() {
-  const link = document.querySelector('#auth-link');
-  try {
-    const { user } = await fetchJson('/api/me');
-    if (user && user.role === 'admin') {
-      link.textContent = 'Admin dashboard';
-      link.href = 'admin.html';
-    } else if (user) {
-      link.textContent = 'Log out';
-      link.addEventListener('click', async (event) => {
-        event.preventDefault();
-        await fetch('/api/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-        location.reload();
-      });
-    }
-  } catch (error) {
-    console.warn('Auth status unavailable (is server.py running?):', error);
-  }
-}
-
 loadPosts();
-initAuthLink();
 setInterval(loadPosts, 60_000);
 
 const PAYMENT_NETWORK = ''; // e.g. 'BNB Smart Chain (BEP20)': set the network buyers must pay on
@@ -403,6 +383,7 @@ async function loadBtcSignal() {
   const stamp = document.querySelector('#btc-updated');
   try {
     const { signal, updated, error, enabled } = await fetchJson('/api/btc');
+    document.querySelector('.btc-signal').hidden = false;
     if (!signal) {
       body.hidden = true;
       status.hidden = false;
@@ -438,10 +419,10 @@ async function loadBtcSignal() {
   } catch (error) {
     body.hidden = true;
     status.hidden = false;
-    status.textContent = 'The BTC signal is unavailable right now.';
+    document.querySelector('.btc-signal').hidden = true; // no signal server: hide the section
   }
 }
 
 loadBtcSignal();
 setInterval(loadBtcSignal, 5 * 60_000);
-        
+  
