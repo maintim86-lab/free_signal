@@ -13,7 +13,11 @@ async function call(method, path, body) {
     throw new Error("Can't reach the server. Make sure server.py is running.");
   }
   const data = await response.json().catch(() => null);
-  if (!data) throw new Error(`The server API isn't responding (HTTP ${response.status}). Static hosts such as GitHub Pages can't run server.py.`);
+  if (!data) {
+    throw new Error(response.status >= 500
+      ? `The server is down or restarting (HTTP ${response.status}). Wait a minute and try again, or check your host's logs.`
+      : `The server API isn't responding (HTTP ${response.status}). Static hosts such as GitHub Pages can't run server.py.`);
+  }
   if (!response.ok) {
     const failure = new Error(data.error || 'Request failed');
     failure.status = response.status;
@@ -99,3 +103,4 @@ $('#gate-form').addEventListener('submit', async (event) => {
   } catch (error) { /* server not reachable: show the gate */ }
   show(isAdmin);
 })();
+        
