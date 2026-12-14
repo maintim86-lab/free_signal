@@ -423,6 +423,14 @@ async function loadBtcSignal() {
     document.querySelector('#btc-confidence').textContent = `${signal.confidence.toFixed(1)}%`;
     document.querySelector('#btc-advice').textContent = BTC_ADVICE[signal.side] || '-';
     document.querySelector('#btc-conf-fill').style.width = `${Math.min(100, signal.confidence)}%`;
+    const bt = signal.backtest;
+    const btNote = document.querySelector('#btc-backtest');
+    btNote.hidden = !bt;
+    if (bt) {
+      btNote.textContent = bt.signals
+        ? `Backtest on the last ${bt.days} days the model never trained on: ${bt.hit_rate.toFixed(1)}% right across ${bt.signals} confident signals, average ${bt.avg_return >= 0 ? '+' : ''}${bt.avg_return.toFixed(3)}% per trade before fees. Overall accuracy ${bt.accuracy.toFixed(1)}% (${bt.up_rate.toFixed(1)}% of hours were up).`
+        : `Backtest on the last ${bt.days} days: no confident signals. Overall accuracy ${bt.accuracy.toFixed(1)}%.`;
+    }
     const ageMinutes = Math.round((Date.now() / 1000 - updated) / 60);
     stamp.textContent = ageMinutes > 150
       ? `Updated ${ageMinutes} min ago, may be outdated`
@@ -436,4 +444,4 @@ async function loadBtcSignal() {
 
 loadBtcSignal();
 setInterval(loadBtcSignal, 5 * 60_000);
-                   
+        
