@@ -2,7 +2,7 @@
 """Free Signal server: serves the site plus a small JSON API. Stdlib only.
 Run:  python server.py   then open http://localhost:8000
 """
-import contextlib, hashlib, hmac, json, os, re, secrets, sqlite3, threading, time, traceback
+import contextlib, hashlib, hmac, json, os, re, secrets, sqlite3, subprocess, sys, threading, time, traceback
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -10,12 +10,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 ADMIN_PHONE = os.environ.get("ADMIN_PHONE", "+254700000000")  # <- set YOUR admin phone number
 ADMIN_PASSWORD = (os.environ.get("ADMIN_PASSWORD") or "").strip()  # set this in your host's environment variables
 if not ADMIN_PASSWORD:
-    raise SystemExit("ADMIN_PASSWORD is not set. Add it to your host's environment variables (or run: export ADMIN_PASSWORD='...').")
+    ADMIN_PASSWORD = secrets.token_urlsafe(9)
+    print(f"WARNING: ADMIN_PASSWORD is not set. Temporary admin password for this run: {ADMIN_PASSWORD}")
+    print("Set ADMIN_PASSWORD in your host's variables to choose your own.")
 COUNTRY_CODE = os.environ.get("COUNTRY_CODE", "254")  # so "0712..." becomes "+254712..."
 HOST, PORT = os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", "8000"))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB = os.environ.get("DB_PATH", os.path.join(HERE, "freesignal.db"))
+try:
+    os.makedirs(os.path.dirname(DB) or ".", exist_ok=True)
+    open(DB, "a").close()
+except OSError as exc:
+    print(f"WARNING: cannot use DB_PATH={DB} ({exc}). Using a local file; data is lost on redeploy.")
+    DB = os.path.join(HERE, "freesignal.db")
 TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 FILES = {"index.html", "app.js", "posts.js", "styles.css", "extras.css",
          "login.html", "auth.js", "admin.html", "admin.js", "logo-mark.png", "logo-full.jpg"}
@@ -83,27 +91,42 @@ def init():
                   (phone, hash_pw(ADMIN_PASSWORD), int(time.time())))
 
 
-def btc_worker():
-    """Refresh the BTC signal from btc_agent.py every BTC_REFRESH seconds and keep the last good one."""
+def run_btc_agent():
+    """Run btc_agent.py in a child process so a crash or out-of-memory kill cannot take the website down."""
     try:
-        import btc_agent
-    except Exception as exc:
-        BTC_STATE["enabled"] = False
-        BTC_STATE["error"] = "BTC agent packages are not installed on this server."
-        print(f"BTC signal disabled: {exc}\nInstall with: pip install -r requirements.txt")
-        return
+        proc = subprocess.run(
+            [sys.executable, os.path.join(HERE, "btc_agent.py")], capture_output=True, text=True,
+            timeout=900, cwd=HERE, preexec_fn=(lambda: os.nice(10)) if hasattr(os, "nice") else None)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("The BTC agent timed out.")
+    lines = proc.stdout.strip().splitlines()
+    try:
+        data = json.loads(lines[-1]) if lines else None
+    except ValueError:
+        data = None
+    if proc.returncode == 0 and isinstance(data, dict) and "error" not in data:
+        return data
+    if proc.returncode < 0:
+        raise RuntimeError("The BTC agent was stopped, probably out of memory. Try a bigger plan or set BTC_SIGNAL=0.")
+    err = proc.stderr.strip().splitlines()
+    raise RuntimeError((data or {}).get("error") or (err[-1] if err else "The BTC agent exited without output."))
+
+
+def btc_worker():
     while True:
+        wait = BTC_REFRESH
         try:
-            data = btc_agent.get_btc_1h_signal_data(max_age=0)
+            data = run_btc_agent()
             with db() as c:
                 c.execute("""INSERT INTO btc_signal(id, data, updated) VALUES(1, ?, ?)
                              ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated=excluded.updated""",
                           (json.dumps(data), int(time.time())))
             BTC_STATE["error"] = None
         except Exception as exc:
-            BTC_STATE["error"] = str(exc) or "The BTC signal could not be refreshed."
-            print("BTC refresh failed:", exc)
-        time.sleep(BTC_REFRESH)
+            BTC_STATE["error"] = str(exc)[:300] or "The BTC signal could not be refreshed."
+            print("BTC refresh failed:", BTC_STATE["error"])
+            wait = min(BTC_REFRESH, 120)  # retry soon instead of waiting a full hour
+        time.sleep(wait)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -186,6 +209,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/me":
             u = self.user()
             return self.send(200, {"user": {"phone": u["phone"], "role": u["role"]} if u else None})
+        if path == "/api/health":
+            with db() as c:
+                c.execute("SELECT 1 FROM users LIMIT 1").fetchall()
+            return self.send(200, {"ok": True})
         if path == "/api/btc":
             with db() as c:
                 r = c.execute("SELECT data, updated FROM btc_signal WHERE id=1").fetchone()
@@ -295,6 +322,6 @@ if __name__ == "__main__":
     init()
     if BTC_ENABLED:
         threading.Thread(target=btc_worker, daemon=True).start()
-    print(f"Free Signal running on http://localhost:{PORT}  (admin phone: {norm_phone(ADMIN_PHONE)})")
+    print(f"Free Signal running on http://localhost:{PORT}  (admin phone: {norm_phone(ADMIN_PHONE)}, data: {DB})")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
-        
+    
