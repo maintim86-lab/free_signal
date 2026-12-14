@@ -1,1 +1,7 @@
 python-telegram-bot>=21.0,<23.0
+python-telegram-bot>=21.0
+yfinance
+ta
+scikit-learn
+pandas
+numpy
