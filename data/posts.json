@@ -1,72 +1,72 @@
 [
   {
-    "id": 1797290776710,
+    "id": 1797291759412,
     "kind": "signal",
     "title": "Signal 1",
     "body": "",
     "coin": "",
     "direction": "",
-    "entry": "",
+    "entry": "47813.84",
     "sl": "",
     "tp1": "",
     "tp2": "",
     "image": null,
-    "created": 1797290776
+    "created": 1797291759
   },
   {
-    "id": 1797290776711,
+    "id": 1797291759413,
     "kind": "signal",
     "title": "Signal 2",
     "body": "",
     "coin": "",
     "direction": "",
-    "entry": "",
+    "entry": "47509.96",
     "sl": "",
     "tp1": "",
     "tp2": "",
     "image": null,
-    "created": 1797290776
+    "created": 1797291759
   },
   {
-    "id": 1797290776712,
+    "id": 1797291759414,
     "kind": "signal",
     "title": "Signal 3",
     "body": "",
     "coin": "",
     "direction": "",
-    "entry": "",
+    "entry": "46859.23",
     "sl": "",
     "tp1": "",
     "tp2": "",
     "image": null,
-    "created": 1797290776
+    "created": 1797291759
   },
   {
-    "id": 1797290776713,
+    "id": 1797291759415,
     "kind": "signal",
     "title": "Signal 4",
     "body": "",
     "coin": "",
     "direction": "",
-    "entry": "",
+    "entry": "46847.83",
     "sl": "",
     "tp1": "",
     "tp2": "",
     "image": null,
-    "created": 1797290776
+    "created": 1797291759
   },
   {
-    "id": 1797290776714,
+    "id": 1797291759416,
     "kind": "signal",
     "title": "Signal 5",
     "body": "",
     "coin": "",
     "direction": "",
-    "entry": "",
+    "entry": "46895.77",
     "sl": "",
     "tp1": "",
     "tp2": "",
     "image": null,
-    "created": 1797290776
+    "created": 1797291759
   }
 ]
