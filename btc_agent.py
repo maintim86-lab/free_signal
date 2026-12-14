@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
+import re
 import threading
 import time
+import urllib.request
 
 import numpy as np
 import pandas as pd
-import yfinance as yf
 from sklearn.ensemble import RandomForestClassifier
 from ta.momentum import RSIIndicator
 from ta.trend import EMAIndicator, MACD, SMAIndicator
@@ -38,17 +40,59 @@ class SignalError(Exception):
     """Raised with a readable message when a signal cannot be produced."""
 
 
-def compute_btc_1h_signal(confidence_threshold: float = 0.58) -> dict:
-    """Train the model and return the signal as a dict (slow: several seconds)."""
-    try:
-        btc = yf.download("BTC-USD", period="730d", interval="1h", progress=False)
-    except Exception as exc:
-        raise SignalError("Could not fetch BTC-USD market data right now.") from exc
+def _from_yahoo() -> pd.DataFrame:
+    import yfinance as yf  # imported here so a missing or broken yfinance does not stop the agent
+
+    btc = yf.download("BTC-USD", period="730d", interval="1h", progress=False)
     if btc is None or btc.empty:
-        raise SignalError("Could not fetch BTC-USD market data right now.")
+        raise RuntimeError("no data returned (often blocked or rate limited on cloud hosts)")
     if isinstance(btc.columns, pd.MultiIndex):
         btc.columns = btc.columns.get_level_values(0)
-    btc = btc[["Open", "High", "Low", "Close", "Volume"]].dropna()
+    return btc
+
+
+def _http_json(url: str):
+    request = urllib.request.Request(url, headers={"User-Agent": "free-signal-btc-agent/1.0"})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.loads(response.read())
+
+
+def _from_coinbase(days: int = 730) -> pd.DataFrame:
+    """Hourly BTC-USD candles from Coinbase's public API (no key; works from cloud hosts)."""
+    iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    end = int(time.time())
+    t = (end - days * 86400) // 3600 * 3600
+    rows = []
+    while t < end:
+        stop = min(t + 299 * 3600, end)  # the API returns at most 300 candles per request
+        url = f"https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=3600&start={iso(t)}&end={iso(stop)}"
+        rows.extend(_http_json(url))
+        t = stop + 3600
+        time.sleep(0.2)
+    if not rows:
+        raise RuntimeError("no data returned")
+    df = pd.DataFrame(rows, columns=["time", "Low", "High", "Open", "Close", "Volume"])
+    df = df.drop_duplicates("time").sort_values("time")
+    df.index = pd.to_datetime(df.pop("time"), unit="s")
+    return df
+
+
+def _load_candles() -> pd.DataFrame:
+    problems = []
+    for name, loader in (("Yahoo Finance", _from_yahoo), ("Coinbase", _from_coinbase)):
+        try:
+            candles = loader()[["Open", "High", "Low", "Close", "Volume"]].dropna()
+            if len(candles) >= 200:
+                return candles
+            problems.append(f"{name}: too little data")
+        except Exception as exc:
+            problems.append(f"{name}: {str(exc)[:90]}")
+    raise SignalError("Could not fetch BTC-USD market data. " + "; ".join(problems))
+
+
+def compute_btc_1h_signal(confidence_threshold: float = 0.58) -> dict:
+    """Train the model and return the signal as a dict (slow: several seconds)."""
+    btc = _load_candles()
     df = btc.copy()
     df["SMA_10"] = SMAIndicator(df["Close"], window=10).sma_indicator()
     df["SMA_30"] = SMAIndicator(df["Close"], window=30).sma_indicator()
@@ -163,4 +207,15 @@ def get_btc_1h_signal(confidence_threshold: float = 0.58) -> str:
         return format_signal(get_btc_1h_signal_data(confidence_threshold))
     except SignalError as exc:
         return str(exc)
-        
+
+
+if __name__ == "__main__":
+    # Used by server.py: print the signal as one JSON line.
+    import sys
+
+    try:
+        print(json.dumps(get_btc_1h_signal_data(max_age=0)))
+    except SignalError as exc:
+        print(json.dumps({"error": str(exc)}))
+        sys.exit(1)
+                            
