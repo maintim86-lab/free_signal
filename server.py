@@ -2,7 +2,7 @@
 """Free Signal server: serves the site plus a small JSON API. Stdlib only.
 Run:  python server.py   then open http://localhost:8000
 """
-import contextlib, hashlib, hmac, json, os, re, secrets, sqlite3, time, traceback
+import contextlib, hashlib, hmac, json, os, re, secrets, sqlite3, threading, time, traceback
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -20,6 +20,9 @@ TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".html": "text/html; charset
 FILES = {"index.html", "app.js", "posts.js", "styles.css", "extras.css",
          "login.html", "auth.js", "admin.html", "admin.js", "logo-mark.png", "logo-full.jpg"}
 KINDS = ("signal", "blog", "update")
+BTC_ENABLED = os.environ.get("BTC_SIGNAL", "1") != "0"
+BTC_REFRESH = int(os.environ.get("BTC_REFRESH_SECONDS", "3600"))
+BTC_STATE = {"enabled": BTC_ENABLED, "error": None}
 FAILS = {}
 
 
@@ -69,6 +72,7 @@ def init():
         CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, phone TEXT UNIQUE, pw TEXT,
             role TEXT DEFAULT 'user', created INTEGER);
         CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER, expires INTEGER);
+        CREATE TABLE IF NOT EXISTS btc_signal(id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT, updated INTEGER);
         CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY, kind TEXT, title TEXT, body TEXT,
             coin TEXT, direction TEXT, entry TEXT, sl TEXT, tp1 TEXT, tp2 TEXT, created INTEGER);
         """)
@@ -77,6 +81,29 @@ def init():
         c.execute("""INSERT INTO users(phone,pw,role,created) VALUES(?,?,'admin',?)
                      ON CONFLICT(phone) DO UPDATE SET pw=excluded.pw, role='admin'""",
                   (phone, hash_pw(ADMIN_PASSWORD), int(time.time())))
+
+
+def btc_worker():
+    """Refresh the BTC signal from btc_agent.py every BTC_REFRESH seconds and keep the last good one."""
+    try:
+        import btc_agent
+    except Exception as exc:
+        BTC_STATE["enabled"] = False
+        BTC_STATE["error"] = "BTC agent packages are not installed on this server."
+        print(f"BTC signal disabled: {exc}\nInstall with: pip install -r requirements.txt")
+        return
+    while True:
+        try:
+            data = btc_agent.get_btc_1h_signal_data(max_age=0)
+            with db() as c:
+                c.execute("""INSERT INTO btc_signal(id, data, updated) VALUES(1, ?, ?)
+                             ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated=excluded.updated""",
+                          (json.dumps(data), int(time.time())))
+            BTC_STATE["error"] = None
+        except Exception as exc:
+            BTC_STATE["error"] = str(exc) or "The BTC signal could not be refreshed."
+            print("BTC refresh failed:", exc)
+        time.sleep(BTC_REFRESH)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -159,6 +186,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/me":
             u = self.user()
             return self.send(200, {"user": {"phone": u["phone"], "role": u["role"]} if u else None})
+        if path == "/api/btc":
+            with db() as c:
+                r = c.execute("SELECT data, updated FROM btc_signal WHERE id=1").fetchone()
+            return self.send(200, {"signal": json.loads(r["data"]) if r else None,
+                                   "updated": r["updated"] if r else None,
+                                   "enabled": BTC_STATE["enabled"],
+                                   "error": BTC_STATE["error"]})
         if path == "/api/posts":
             with db() as c:
                 rows = c.execute("SELECT * FROM posts ORDER BY id DESC LIMIT 100").fetchall()
@@ -259,6 +293,8 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     init()
+    if BTC_ENABLED:
+        threading.Thread(target=btc_worker, daemon=True).start()
     print(f"Free Signal running on http://localhost:{PORT}  (admin phone: {norm_phone(ADMIN_PHONE)})")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
-    
+        
