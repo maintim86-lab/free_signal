@@ -61,7 +61,25 @@ FIELD_ALIASES = {
     "type": "kind", "message": "content", "text": "content", "symbol": "coin", "pair": "coin",
     "side": "direction", "stop_loss": "sl", "stoploss": "sl", "tp": "tp1", "take_profit": "tp1",
     "take_profit_1": "tp1", "take_profit_2": "tp2", "note": "body", "notes": "body",
+    "tf": "timeframe", "interval": "timeframe", "probability": "confidence", "prob": "confidence",
+    "last_price": "price", "close": "price", "action": "suggestion", "signal": "suggestion",
 }
+
+AI_TEMPLATE_CSV = (
+    "coin,timeframe,direction,price,confidence,suggestion,entry,sl,tp1,tp2,body\n"
+    "BTC,1H,up,97000,62.5,LONG,97000,95500,98500,100000,Momentum building above the 12 EMA\n"
+    "ETH,1H,down,3200,58,SHORT,3200,3300,3050,2950,Weak bounce into resistance\n"
+)
+AI_TEMPLATE_JSON = json.dumps(
+    {
+        "signals": [
+            {"coin": "BTC", "timeframe": "1H", "direction": "up", "price": 97000, "confidence": 62.5,
+             "suggestion": "LONG", "entry": 97000, "sl": 95500, "tp1": 98500, "tp2": 100000},
+            {"coin": "SOL", "content": "Any ready-made AI signal text goes here."},
+        ]
+    },
+    indent=2,
+)
 
 
 # ---------------------------------------------------------------- database
@@ -87,6 +105,14 @@ def init_db(db_path: Path = DATABASE_PATH) -> None:
         )
         connection.execute(
             "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+        )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS ai_signals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                label TEXT NOT NULL,
+                content TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )"""
         )
 
 
@@ -142,6 +168,48 @@ def list_posts(kind: str | None = None, limit: int = 5, db_path: Path = DATABASE
 def delete_post(post_id: int, db_path: Path = DATABASE_PATH) -> None:
     with sqlite3.connect(db_path) as connection:
         connection.execute("DELETE FROM posts WHERE id = ?", (post_id,))
+
+
+def get_post(post_id: int, db_path: Path = DATABASE_PATH) -> dict | None:
+    with sqlite3.connect(db_path) as connection:
+        connection.row_factory = sqlite3.Row
+        row = connection.execute(
+            "SELECT id, kind, title, body, image_file_id AS image FROM posts WHERE id = ?", (post_id,)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def update_post_text(post_id: int, title: str, body: str, db_path: Path = DATABASE_PATH) -> None:
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("UPDATE posts SET title = ?, body = ? WHERE id = ?", (title.strip(), body.strip(), post_id))
+
+
+def set_post_image(post_id: int, file_id: str | None, db_path: Path = DATABASE_PATH) -> None:
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("UPDATE posts SET image_file_id = ? WHERE id = ?", (file_id, post_id))
+
+
+def replace_ai_signals(items: list[tuple[str, str]], db_path: Path = DATABASE_PATH) -> None:
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("DELETE FROM ai_signals")
+        connection.executemany("INSERT INTO ai_signals (label, content) VALUES (?, ?)", items)
+
+
+def clear_ai_signals(db_path: Path = DATABASE_PATH) -> None:
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("DELETE FROM ai_signals")
+
+
+def get_ai_signals_text(db_path: Path = DATABASE_PATH) -> str | None:
+    with sqlite3.connect(db_path) as connection:
+        rows = connection.execute("SELECT content, updated_at FROM ai_signals ORDER BY id").fetchall()
+    if not rows:
+        return None
+    updated = max(row[1] for row in rows)[:16]
+    return (
+        "\n\n".join(row[0] for row in rows)
+        + f"\n\nUpdated: {updated} UTC\nNote: informational analysis, not financial advice."
+    )
 
 
 def get_setting(key: str, db_path: Path = DATABASE_PATH) -> str | None:
@@ -267,12 +335,71 @@ def build_signal_updates(rows: list[dict]) -> tuple[dict, list[str]]:
     return updates, notes
 
 
+def _arrow(value: str) -> str:
+    v = value.strip().lower()
+    if v in {"up", "long", "buy", "bull", "bullish"}:
+        return "UP [^]"
+    if v in {"down", "short", "sell", "bear", "bearish"}:
+        return "DOWN [v]"
+    return value.upper()
+
+
+def _money(value: str) -> str:
+    try:
+        number = float(value.replace(",", "").lstrip("$"))
+    except ValueError:
+        return value
+    return f"${number:,.2f}" if abs(number) >= 1 else f"${number:.6g}"
+
+
+def _percent(value: str) -> str:
+    try:
+        return f"{float(value.replace('%', '')):.1f}%"
+    except ValueError:
+        return value
+
+
+def ai_row_to_text(row: dict) -> str:
+    coin = (row.get("coin") or "BTC").upper()
+    timeframe = (row.get("timeframe") or "1H").upper()
+    lines = [f"{coin} {timeframe} AI SIGNAL"]
+    if row.get("content", "").strip():
+        lines.append(row["content"].strip())
+    fields = (
+        ("Price", "price", _money), ("Prediction", "direction", _arrow), ("Confidence", "confidence", _percent),
+        ("Suggestion", "suggestion", str.upper), ("Entry", "entry", _money), ("Stop loss", "sl", _money),
+        ("TP1", "tp1", _money), ("TP2", "tp2", _money),
+    )
+    for label, key, fmt in fields:
+        value = row.get(key, "").strip()
+        if value:
+            lines.append(f"{label:<11}: {fmt(value)}")
+    if row.get("body", "").strip():
+        lines.append(row["body"].strip())
+    return "\n".join(lines) if len(lines) > 1 else ""
+
+
+def build_ai_updates(rows: list[dict]) -> tuple[list[tuple[str, str]], list[str]]:
+    """Return ([(label, text)], notes). An AI file replaces all previously uploaded AI signals."""
+    items: list[tuple[str, str]] = []
+    notes: list[str] = []
+    for number, row in enumerate(rows, start=1):
+        text = ai_row_to_text(row)
+        if not text:
+            notes.append(f"Row {number}: nothing to publish.")
+            continue
+        items.append((text.splitlines()[0], text))
+    if sum(len(text) + 2 for _, text in items) > 3800:
+        return [], notes + ["The AI signals come to more than 3800 characters. Split the file."]
+    return items, notes
+
+
 # ---------------------------------------------------------------- keyboards and posts
 def home_keyboard() -> InlineKeyboardMarkup:
     buttons = [
         [InlineKeyboardButton("Free signals", callback_data="free")],
         [InlineKeyboardButton("Premium signals", callback_data="premium")],
-        [InlineKeyboardButton("BTC 1H signal", callback_data="btc")],
+        [InlineKeyboardButton("AI signals", callback_data="btc")],
         [
             InlineKeyboardButton("Blog", callback_data="blog"),
             InlineKeyboardButton("Updates", callback_data="update"),
@@ -291,11 +418,42 @@ def admin_keyboard() -> InlineKeyboardMarkup:
                 InlineKeyboardButton("New blog post", callback_data="admin_blog"),
                 InlineKeyboardButton("New update", callback_data="admin_update"),
             ],
-            [InlineKeyboardButton("Upload signals file", callback_data="admin_upload")],
-            [InlineKeyboardButton("Manage posts", callback_data="admin_posts")],
+            [InlineKeyboardButton("Upload free/premium signals", callback_data="admin_upload")],
+            [InlineKeyboardButton("Upload AI signals", callback_data="admin_ai")],
+            [
+                InlineKeyboardButton("Edit/delete posts", callback_data="admin_posts"),
+                InlineKeyboardButton("Clear AI signals", callback_data="admin_ai_clear"),
+            ],
             [InlineKeyboardButton("Back to menu", callback_data="home")],
         ]
     )
+
+
+def _posts_menu() -> tuple[str, InlineKeyboardMarkup]:
+    posts = list_posts(limit=8)
+    rows = [
+        [InlineKeyboardButton(f"{POST_LABELS[p['kind']]}: {p['title'][:30]}", callback_data=f"post:{p['id']}")]
+        for p in posts
+    ]
+    rows.append([InlineKeyboardButton("Back", callback_data="admin")])
+    text = "Tap a post to edit or delete it." if posts else "There are no posts yet."
+    return text, InlineKeyboardMarkup(rows)
+
+
+def _post_menu(post: dict) -> tuple[str, InlineKeyboardMarkup]:
+    text = (
+        f"{POST_LABELS[post['kind']]} #{post['id']}\n\n{post['title']}\n\n{post['body'][:600]}\n\n"
+        f"Image: {'yes' if post['image'] else 'no'}"
+    )
+    rows = [[
+        InlineKeyboardButton("Edit text", callback_data=f"edit:{post['id']}"),
+        InlineKeyboardButton("Replace image" if post["image"] else "Add image", callback_data=f"img:{post['id']}"),
+    ]]
+    if post["image"]:
+        rows.append([InlineKeyboardButton("Remove image", callback_data=f"noimg:{post['id']}")])
+    rows.append([InlineKeyboardButton("🗑 Delete", callback_data=f"del:{post['id']}")])
+    rows.append([InlineKeyboardButton("Back to list", callback_data="admin_posts")])
+    return text, InlineKeyboardMarkup(rows)
 
 
 ADMIN_PANEL_TEXT = (
@@ -318,6 +476,13 @@ async def send_post(bot, chat_id, post: dict) -> None:
 
 
 def _btc_signal_text() -> str:
+    try:
+        uploaded = get_ai_signals_text()
+    except sqlite3.Error:
+        logger.exception("Could not read uploaded AI signals")
+        uploaded = None
+    if uploaded:
+        return uploaded
     # Imported here so the free/premium bot still runs if the ML packages are not installed.
     try:
         from btc_agent import get_btc_1h_signal
@@ -336,7 +501,7 @@ async def btc_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     message = update.effective_message
     if message is None:
         return
-    waiting = await message.reply_text("Analysing BTC, one moment...")
+    waiting = await message.reply_text("Loading AI signals, one moment...")
     text = await asyncio.to_thread(_btc_signal_text)
     await waiting.edit_text(text, reply_markup=home_keyboard())
 
@@ -349,158 +514,4 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         )
 
 
-async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if update.message:
-        await update.message.reply_text(
-            "Use the buttons to view signals, the blog and updates.\n"
-            "/btc shows the BTC 1-hour AI signal.\n"
-            "Admins: tap ✍️ Admin or send /admin to upload signal files, "
-            "publish blogs and updates, or use /publish_free and /publish_premium <message>."
-        )
-
-
-async def is_premium_member(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
-    user = update.effective_user
-    if user is None:
-        return False
-    if is_admin(user):
-        return True
-    if not PREMIUM_CHAT_ID:
-        return False
-    try:
-        member = await context.bot.get_chat_member(PREMIUM_CHAT_ID, user.id)
-    except TelegramError:
-        logger.exception("Could not verify premium membership for user %s", user.id)
-        return False
-    return member.status in {"member", "administrator", "creator"} or bool(
-        getattr(member, "is_member", False)
-    )
-
-
-# ---------------------------------------------------------------- buttons
-async def handle_admin_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    query = update.callback_query
-    if not is_admin(query.from_user):
-        await query.edit_message_text(
-            "The admin area is only for the bot admin.", reply_markup=home_keyboard()
-        )
-        return
-    data = query.data
-    chat_id = query.message.chat_id if query.message else query.from_user.id
-
-    if data == "admin":
-        context.user_data.pop("awaiting", None)
-        context.user_data.pop("pending_image", None)
-        await query.edit_message_text(ADMIN_PANEL_TEXT, reply_markup=admin_keyboard())
-    elif data in {"admin_blog", "admin_update"}:
-        kind = data.removeprefix("admin_")
-        context.user_data["awaiting"] = kind
-        context.user_data.pop("pending_image", None)
-        await query.edit_message_text(
-            f"New {POST_LABELS[kind].lower()}.\n\n"
-            "Send a photo with a caption, or plain text. The first line is the title, "
-            "the rest is the text.\n"
-            "For a long text with an image, send the photo first with no caption, "
-            "then send the title and text.\n"
-            "Send /cancel to stop."
-        )
-    elif data == "admin_upload":
-        context.user_data["awaiting"] = "signals"
-        await query.edit_message_text(
-            "Send a .csv or .json file now.\n\n"
-            "Columns: kind (free or premium), coin, direction, entry, sl, tp1, tp2, body. "
-            "Or use a single content column for ready-made text.\n"
-            "Each kind found in the file replaces the current signal of that kind. "
-            "Kinds not in the file are left alone.\n"
-            "Templates are below."
-        )
-        await context.bot.send_document(chat_id, TEMPLATE_CSV.encode(), filename="signals_template.csv")
-        await context.bot.send_document(chat_id, TEMPLATE_JSON.encode(), filename="signals_template.json")
-    elif data == "admin_posts" or data.startswith("del:"):
-        if data.startswith("del:"):
-            try:
-                delete_post(int(data.split(":", 1)[1]))
-            except (ValueError, sqlite3.Error):
-                logger.exception("Could not delete post")
-        posts = list_posts(limit=8)
-        rows = [
-            [InlineKeyboardButton(f"🗑 {POST_LABELS[p['kind']]}: {p['title'][:28]}", callback_data=f"del:{p['id']}")]
-            for p in posts
-        ]
-        rows.append([InlineKeyboardButton("Back", callback_data="admin")])
-        text = "Tap a post to delete it." if posts else "There are no posts yet."
-        await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(rows))
-
-
-async def handle_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    query = update.callback_query
-    if query is None:
-        return
-    await query.answer()
-
-    if query.data == "admin" or query.data.startswith(("admin_", "del:")):
-        await handle_admin_button(update, context)
-        return
-
-    if query.data == "home":
-        await query.edit_message_text(
-            "Welcome to Free Signal. Choose an option below.", reply_markup=home_keyboard()
-        )
-        return
-
-    if query.data == "free":
-        content = get_signal("free")
-        text = content or "No free signal has been published yet. Please check back later."
-        await query.edit_message_text(text, reply_markup=home_keyboard())
-        return
-
-    if query.data == "premium":
-        if not await is_premium_member(update, context):
-            text = "Premium signals are for members of our premium channel."
-            keyboard = (
-                InlineKeyboardMarkup([[InlineKeyboardButton("View premium access", url=PREMIUM_URL)]])
-                if PREMIUM_URL
-                else home_keyboard()
-            )
-            await query.edit_message_text(text, reply_markup=keyboard)
-            return
-        content = get_signal("premium")
-        text = content or "No premium signal has been published yet. Please check back later."
-        await query.edit_message_text(text, reply_markup=home_keyboard())
-        return
-
-    if query.data in POST_LABELS:
-        label = "blog posts" if query.data == "blog" else "updates"
-        posts = list_posts(query.data, 5)
-        if not posts:
-            await query.edit_message_text(f"No {label} yet. Please check back later.", reply_markup=home_keyboard())
-            return
-        chat_id = query.message.chat_id if query.message else query.from_user.id
-        await query.edit_message_text(f"Latest {label}:")
-        for post in reversed(posts):
-            await send_post(context.bot, chat_id, post)
-        await context.bot.send_message(chat_id, "Menu", reply_markup=home_keyboard())
-        return
-
-    if query.data == "btc":
-        await query.edit_message_text("Analysing BTC, one moment...")
-        text = await asyncio.to_thread(_btc_signal_text)
-        await query.edit_message_text(text, reply_markup=home_keyboard())
-        return
-
-    await query.edit_message_text("That option is not available.", reply_markup=home_keyboard())
-
-
-# ---------------------------------------------------------------- admin commands and uploads
-async def admin_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    message = update.effective_message
-    if message is None:
-        return
-    if not is_admin(update.effective_user):
-        await message.reply_text("This command is restricted to bot admins.")
-        return
-    context.user_data.pop("awaiting", None)
-    await message.reply_text(ADMIN_PANEL_TEXT, reply_markup=admin_keyboard())
-
-
-async def cancel_command(update: Update, context: ContextTypes.DEFAULT_
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
