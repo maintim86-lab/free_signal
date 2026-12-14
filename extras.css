@@ -61,4 +61,15 @@ body { background: radial-gradient(ellipse at 50% 0%, #14302d 0%, var(--fs-bg) 6
 .pay-box { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .pay-box code { flex: 1 1 260px; word-break: break-all; background: var(--fs-bg); border: 1px solid var(--fs-border); border-radius: 10px; padding: 10px 12px; font-size: .85rem; }
 .pay-note { color: var(--fs-muted); font-size: .8rem; }
-                                    
+
+.btc-signal { margin-top: 40px; }
+.btc-card { margin-top: 16px; display: grid; gap: 12px; }
+.btc-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.btc-side { font-weight: 800; letter-spacing: .04em; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--fs-border); }
+.btc-side[data-side="LONG"] { color: #04140c; background: var(--fs-green); border-color: var(--fs-green); }
+.btc-side[data-side="SHORT"] { color: #fff; background: #ff5d6c; border-color: #ff5d6c; }
+.btc-side[data-side="NEUTRAL"] { color: var(--fs-muted); }
+.btc-price { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.conf-bar { height: 8px; background: var(--fs-bg); border-radius: 999px; overflow: hidden; }
+.conf-bar span { display: block; height: 100%; width: 0; background: var(--fs-green); }
+            
