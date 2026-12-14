@@ -60,7 +60,8 @@ def compute_btc_1h_signal(confidence_threshold: float = 0.58) -> dict:
     df["Return"] = df["Close"].pct_change()
     df["Volatility"] = df["Return"].rolling(window=12).std()
     df["Hour"] = df.index.hour
-    df["Target"] = (df["Close"].shift(-1) > df["Close"]).astype(int)
+    next_close = df["Close"].shift(-1)
+    df["Target"] = (next_close > df["Close"]).astype(float).where(next_close.notna())
     model_df = df[FEATURES + ["Target"]].dropna()
     latest_row = df[FEATURES].dropna().iloc[[-1]]
     if len(model_df) < 100 or latest_row.empty:
@@ -77,6 +78,30 @@ def compute_btc_1h_signal(confidence_threshold: float = 0.58) -> dict:
         n_jobs=-1,
     )
     model.fit(X_train, y_train)
+
+    # Quick backtest on the newest 15% of hours, which the model never saw during training.
+    X_test, y_test = X.iloc[split:], y.iloc[split:].values
+    proba = model.predict_proba(X_test)
+    test_pred = model.classes_[proba.argmax(axis=1)]
+    test_conf = proba.max(axis=1)
+    backtest = {
+        "days": int((X_test.index[-1] - X_test.index[0]).days),
+        "samples": int(len(y_test)),
+        "accuracy": round(float((test_pred == y_test).mean() * 100), 1),
+        "up_rate": round(float(y_test.mean() * 100), 1),
+        "signals": 0,
+        "hit_rate": None,
+        "avg_return": None,
+    }
+    confident = test_conf >= confidence_threshold
+    if confident.any():
+        next_return = (next_close / df["Close"] - 1).loc[X_test.index].values[confident]
+        trade_return = np.where(test_pred[confident] == 1, next_return, -next_return)
+        backtest.update(
+            signals=int(confident.sum()),
+            hit_rate=round(float((test_pred[confident] == y_test[confident]).mean() * 100), 1),
+            avg_return=round(float(trade_return.mean() * 100), 3),  # % per trade, before fees
+        )
     prediction = int(model.predict(latest_row)[0])
     probabilities = model.predict_proba(latest_row)[0]
     current_price = float(df["Close"].dropna().iloc[-1])
@@ -93,6 +118,7 @@ def compute_btc_1h_signal(confidence_threshold: float = 0.58) -> dict:
         "direction": "UP" if prediction == 1 else "DOWN",
         "confidence": round(confidence, 1),
         "side": side,
+        "backtest": backtest,
         "generated_at": int(time.time()),
     }
 
@@ -110,14 +136,25 @@ def get_btc_1h_signal_data(confidence_threshold: float = 0.58, max_age: float = 
 
 def format_signal(signal: dict) -> str:
     direction = "UP [^]" if signal["direction"] == "UP" else "DOWN [v]"
-    return (
-        "BTC 1-HOUR PREDICTION AGENT\n"
-        f"Current Price     : ${signal['price']:,.2f}\n"
-        f"Next 1H Prediction: {direction}\n"
-        f"Confidence        : {signal['confidence']:.1f}%\n"
-        f"Agent Suggestion  : {SUGGESTIONS[signal['side']]}\n"
-        "Note: Model output is for informational analysis, not financial advice."
-    )
+    lines = [
+        "BTC 1-HOUR PREDICTION AGENT",
+        f"Current Price     : ${signal['price']:,.2f}",
+        f"Next 1H Prediction: {direction}",
+        f"Confidence        : {signal['confidence']:.1f}%",
+        f"Agent Suggestion  : {SUGGESTIONS[signal['side']]}",
+    ]
+    bt = signal.get("backtest")
+    if bt:
+        if bt["signals"]:
+            lines.append(
+                f"Backtest ({bt['days']}d)    : {bt['hit_rate']:.1f}% right on {bt['signals']} confident "
+                f"signals, avg {bt['avg_return']:+.3f}% per trade before fees"
+            )
+        else:
+            lines.append(f"Backtest ({bt['days']}d)    : no confident signals in the test period")
+        lines.append(f"Overall accuracy  : {bt['accuracy']:.1f}% ({bt['up_rate']:.1f}% of hours were up)")
+    lines.append("Note: Model output is for informational analysis, not financial advice.")
+    return "\n".join(lines)
 
 
 def get_btc_1h_signal(confidence_threshold: float = 0.58) -> str:
@@ -126,3 +163,4 @@ def get_btc_1h_signal(confidence_threshold: float = 0.58) -> str:
         return format_signal(get_btc_1h_signal_data(confidence_threshold))
     except SignalError as exc:
         return str(exc)
+        
