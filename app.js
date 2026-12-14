@@ -330,8 +330,9 @@ function renderFeed() {
 
 async function loadPosts() {
   try {
-    allPosts = (await fetchJson('/api/posts')).posts;
-    document.querySelector('.feed-section').hidden = false;
+    const data = await fetchJson(`data/posts.json?t=${Date.now()}`);
+    allPosts = Array.isArray(data) ? data : data.posts || [];
+    document.querySelector('.feed-section').hidden = !allPosts.length;
     renderFeed();
   } catch (error) {
     console.warn('Could not load posts:', error);
@@ -425,4 +426,4 @@ async function loadBtcSignal() {
 
 loadBtcSignal();
 setInterval(loadBtcSignal, 5 * 60_000);
-  
+      
