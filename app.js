@@ -426,4 +426,84 @@ async function loadBtcSignal() {
 
 loadBtcSignal();
 setInterval(loadBtcSignal, 5 * 60_000);
-      
+
+const altSymbols = ['BNB', 'XRP', 'ADA', 'DOGE', 'TRX', 'AVAX', 'LINK', 'DOT', 'LTC', 'NEAR', 'SHIB', 'UNI'];
+const altCards = new Map();
+const altUpdated = document.querySelector('#alts-updated');
+let altSocket;
+let altRetry = 0;
+let altHasData = false;
+
+altSymbols.forEach((symbol) => {
+  const card = el('article', 'alt-card');
+  const head = el('div', 'alt-head');
+  head.append(coinLogo({ coin: symbol }), el('strong', null, symbol));
+  const price = el('p', 'alt-price', '--');
+  const change = el('span', 'alt-change', '--');
+  card.append(head, price, change);
+  document.querySelector('#alt-grid').append(card);
+  altCards.set(symbol, { card, price, change, last: NaN, timer: 0 });
+});
+
+function setAltPrice(symbol, price, open) {
+  const item = altCards.get(symbol);
+  if (!item || !(price > 0)) return;
+  altHasData = true;
+  const decimals = price >= 1 ? 2 : price >= 0.01 ? 4 : 8;
+  item.price.textContent = `$${price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: decimals })}`;
+  if (open > 0) {
+    const change = ((price - open) / open) * 100;
+    item.change.dataset.direction = change > 0 ? 'up' : change < 0 ? 'down' : 'flat';
+    item.change.textContent = `${change > 0 ? '+' : ''}${change.toFixed(2)}%`;
+  }
+  if (Number.isFinite(item.last) && price !== item.last) {
+    item.card.dataset.tick = price > item.last ? 'up' : 'down';
+    clearTimeout(item.timer);
+    item.timer = setTimeout(() => { delete item.card.dataset.tick; }, 600);
+  }
+  item.last = price;
+}
+
+const clockTime = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+async function loadAltSnapshot() {
+  const pairs = encodeURIComponent(JSON.stringify(altSymbols.map((symbol) => `${symbol}USDT`)));
+  const rows = await fetchJson(`https://api.binance.com/api/v3/ticker/24hr?symbols=${pairs}`);
+  rows.forEach((row) => setAltPrice(row.symbol.slice(0, -4), Number(row.lastPrice), Number(row.openPrice)));
+  altUpdated.textContent = `Updated ${clockTime()}`;
+}
+
+function connectAlts() {
+  const streams = altSymbols.map((symbol) => `${symbol.toLowerCase()}usdt@miniTicker`).join('/');
+  altSocket = new WebSocket(`wss://stream.binance.com:9443/stream?streams=${streams}`);
+  altSocket.addEventListener('open', () => { altRetry = 0; });
+  altSocket.addEventListener('message', (event) => {
+    try {
+      const tick = JSON.parse(event.data).data;
+      setAltPrice(tick.s.slice(0, -4), Number(tick.c), Number(tick.o));
+      altUpdated.textContent = `Live · ${clockTime()}`;
+    } catch (error) { /* ignore malformed ticks */ }
+  });
+  altSocket.addEventListener('close', () => {
+    if (!altHasData && altRetry >= 3) {
+      document.querySelector('.alts').hidden = true; // Binance is unreachable from here
+      return;
+    }
+    altUpdated.textContent = 'Reconnecting…';
+    setTimeout(connectAlts, Math.min(30000, 1000 * 2 ** altRetry++));
+  });
+}
+
+loadAltSnapshot().catch((error) => console.warn('Could not load altcoin prices:', error));
+connectAlts();
+
+const premiumButton = document.querySelector('.premium-btn');
+if (premiumButton) {
+  premiumButton.addEventListener('click', () => {
+    const address = document.querySelector('#pay-address');
+    address.classList.remove('flash');
+    void address.offsetWidth;
+    address.classList.add('flash');
+  });
+    }
+    
