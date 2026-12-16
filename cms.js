@@ -1,10 +1,6 @@
 (() => {
   // --- helpers (no DOM here)
   const STORE = 'fs_cms';
-  const ALIASES = {
-    stop_loss: 'sl', stoploss: 'sl', tp: 'tp1', take_profit: 'tp1', take_profit_1: 'tp1', take_profit_2: 'tp2',
-    symbol: 'coin', pair: 'coin', side: 'direction', note: 'body', notes: 'body', message: 'body', text: 'body', content: 'body',
-  };
 
   const toB64 = (text) => {
     let bin = '';
@@ -12,72 +8,18 @@
     return btoa(bin);
   };
   const fromB64 = (b64) => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), (c) => c.charCodeAt(0)));
+  const clip = (value, length = 40) => String(value == null ? '' : value).trim().slice(0, length);
 
-  function parseCsv(text) {
-    const rows = [];
-    let row = [];
-    let cell = '';
-    let quoted = false;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (quoted) {
-        if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
-        else if (c === '"') quoted = false;
-        else cell += c;
-      } else if (c === '"') quoted = true;
-      else if (c === ',') { row.push(cell); cell = ''; }
-      else if (c === '\n' || c === '\r') {
-        if (c === '\r' && text[i + 1] === '\n') i++;
-        row.push(cell); rows.push(row); row = []; cell = '';
-      } else cell += c;
-    }
-    if (cell || row.length) { row.push(cell); rows.push(row); }
-    return rows.filter((r) => r.some((v) => v.trim()));
-  }
-
-  function normalise(raw) {
-    const row = {};
-    for (const [key, value] of Object.entries(raw)) {
-      const name = String(key).trim().toLowerCase().replace(/\s+/g, '_');
-      row[ALIASES[name] || name] = value == null ? '' : String(value).trim();
-    }
-    return row;
-  }
-
-  function rowsFromFile(name, text) {
-    text = text.replace(/^\uFEFF/, '');
-    let raw;
-    if (/\.json$/i.test(name)) {
-      let data;
-      try { data = JSON.parse(text); } catch (error) { throw new Error(`Invalid JSON: ${error.message}`); }
-      if (data && !Array.isArray(data) && typeof data === 'object') data = data.signals || [data];
-      if (!Array.isArray(data) || !data.every((r) => r && typeof r === 'object')) {
-        throw new Error('JSON must be a list of signal objects, or {"signals": [...]}.');
-      }
-      raw = data;
-    } else if (/\.csv$/i.test(name)) {
-      const table = parseCsv(text);
-      if (table.length < 2) throw new Error('The CSV needs a header row and at least one signal.');
-      const [head, ...rest] = table;
-      raw = rest.map((cells) => Object.fromEntries(head.map((h, i) => [h, cells[i] ?? ''])));
-    } else {
-      throw new Error('Choose a .csv or .json file.');
-    }
-    const rows = raw.map(normalise).filter((r) => Object.values(r).some(Boolean));
-    if (!rows.length) throw new Error('The file has no signal rows.');
-    if (rows.length > 200) throw new Error('Too many rows (the limit is 200).');
-    return rows;
-  }
-
-  function rowToSignal(row, index, now) {
-    const coin = (row.coin || '').toUpperCase();
-    const side = (row.direction || '').toLowerCase();
-    const direction = ['long', 'buy', 'up'].includes(side) ? 'long' : ['short', 'sell', 'down'].includes(side) ? 'short' : '';
-    const title = row.title || [coin, direction.toUpperCase()].filter(Boolean).join(' ') || `Signal ${index + 1}`;
+  function buildSignal(fields, direction, logo, posts, now) {
+    const coin = clip(fields.coin, 12).replace(/^\$/, '').toUpperCase();
+    const used = posts.filter((p) => p.kind === 'signal').map((p) => parseInt(p.index, 10)).filter(Number.isFinite);
+    const index = clip(fields.index, 10) || String((used.length ? Math.max(...used) : 0) + 1);
+    const time = clip(fields.time) || `${new Date(now).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+    const title = [coin, direction ? direction.toUpperCase() : ''].filter(Boolean).join(' ') || 'Signal';
     return {
-      id: now + index, kind: 'signal', title: title.slice(0, 120), body: (row.body || '').slice(0, 5000),
-      coin, direction, entry: row.entry || '', sl: row.sl || '', tp1: row.tp1 || '', tp2: row.tp2 || '',
-      image: null, created: Math.floor(now / 1000),
+      id: now, kind: 'signal', index, title, body: clip(fields.body, 5000), coin, logo: logo || null, direction, time,
+      price: clip(fields.price), probability: clip(fields.probability), sl: clip(fields.sl),
+      tp1: clip(fields.tp1), tp2: clip(fields.tp2), tp3: clip(fields.tp3), image: null, created: Math.floor(now / 1000),
     };
   }
 
@@ -132,19 +74,23 @@
   }
   // --- end helpers
 
-  async function imageToJpegBase64(file, maxSide = 1200) {
+  async function imageToBase64(file, maxSide, type, quality) {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
     canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
     const bytes = new Uint8Array(await blob.arrayBuffer());
     let bin = '';
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
     return btoa(bin);
   }
+
+  const putImage = async (path, content) => gh(`contents/${path}`, {
+    method: 'PUT', body: JSON.stringify({ message: 'Add image', content, branch: cfg().branch }),
+  });
 
   const secret = document.createElement('button');
   secret.type = 'button';
@@ -170,10 +116,25 @@
       </div>
       <div id="cms-main" hidden>
         <div class="panel">
-          <h2>Upload signals (CSV or JSON)</h2>
-          <p class="pay-note">Columns: coin, direction, entry, sl, tp1, tp2, body (optional: title). The file replaces all current signals.</p>
-          <label>File <input id="cms-file" type="file" accept=".csv,.json" /></label>
-          <button class="btn" type="button" id="cms-upload">Replace signals</button>
+          <h2>Add a signal</h2>
+          <p class="pay-note">Every field is optional. Leave the logo empty to use the coin's logo automatically.</p>
+          <div class="grid-fields">
+            <label>Coin <input id="sig-coin" placeholder="BTC" maxlength="12" autocapitalize="characters" /></label>
+            <label>Type
+              <select id="sig-type"><option value="">Not set</option><option value="long">Long 🟢 ▲ Buy</option><option value="short">Short 🔴 ▼ Sell</option></select>
+            </label>
+            <label>Index <input id="sig-index" placeholder="Auto" inputmode="numeric" maxlength="10" /></label>
+            <label>Time <input id="sig-time" placeholder="Now (UTC)" maxlength="40" /></label>
+            <label>Price <input id="sig-price" inputmode="decimal" /></label>
+            <label>Probability % <input id="sig-probability" inputmode="decimal" /></label>
+            <label>Stop loss <input id="sig-sl" inputmode="decimal" /></label>
+            <label>TP1 <input id="sig-tp1" inputmode="decimal" /></label>
+            <label>TP2 <input id="sig-tp2" inputmode="decimal" /></label>
+            <label>TP3 <input id="sig-tp3" inputmode="decimal" /></label>
+          </div>
+          <label>Coin logo <input id="sig-logo" type="file" accept="image/*" /></label>
+          <label>Notes <textarea id="sig-body" rows="3" maxlength="5000"></textarea></label>
+          <button class="btn" type="button" id="sig-add">Add signal</button>
         </div>
         <div class="panel">
           <h2>New blog post or update</h2>
@@ -248,15 +209,27 @@
     show();
   }));
 
-  $('#cms-upload').addEventListener('click', (event) => busy(event.currentTarget, async () => {
-    const file = $('#cms-file').files[0];
-    if (!file) throw new Error('Choose a .csv or .json file first.');
+  const SIGNAL_FIELDS = ['coin', 'index', 'time', 'price', 'probability', 'sl', 'tp1', 'tp2', 'tp3', 'body'];
+
+  $('#sig-add').addEventListener('click', (event) => busy(event.currentTarget, async () => {
+    const fields = Object.fromEntries(SIGNAL_FIELDS.map((key) => [key, $(`#sig-${key}`).value]));
+    const direction = $('#sig-type').value;
+    if (![fields.coin, fields.price, fields.body].some((value) => value.trim())) {
+      throw new Error('Enter at least a coin, a price or a note.');
+    }
     const now = Date.now();
-    const signals = rowsFromFile(file.name, await file.text()).map((row, i) => rowToSignal(row, i, now));
-    await savePosts((posts) => [...signals, ...posts.filter((p) => p.kind !== 'signal')]);
-    $('#cms-file').value = '';
+    let logo = null;
+    const logoFile = $('#sig-logo').files[0];
+    if (logoFile) {
+      logo = `data/img/logo-${now}.png`;
+      await putImage(logo, await imageToBase64(logoFile, 160, 'image/png'));
+    }
+    await savePosts((posts) => [buildSignal(fields, direction, logo, posts, now), ...posts]);
+    SIGNAL_FIELDS.forEach((key) => { $(`#sig-${key}`).value = ''; });
+    $('#sig-type').value = '';
+    $('#sig-logo').value = '';
     await refreshList();
-    say(`Published ${signals.length} signal(s), replacing the old ones. The site updates in about a minute.`, true);
+    say('Signal added. The site updates in about a minute.', true);
   }));
 
   $('#cms-publish').addEventListener('click', (event) => busy(event.currentTarget, async () => {
@@ -269,12 +242,8 @@
     };
     const image = $('#cms-image').files[0];
     if (image) {
-      const path = `data/img/${id}.jpg`;
-      await gh(`contents/${path}`, {
-        method: 'PUT',
-        body: JSON.stringify({ message: 'Add image', content: await imageToJpegBase64(image), branch: cfg().branch }),
-      });
-      post.image = path;
+      post.image = `data/img/${id}.jpg`;
+      await putImage(post.image, await imageToBase64(image, 1200, 'image/jpeg', 0.82));
     }
     await savePosts((posts) => [post, ...posts]);
     $('#cms-title').value = '';
@@ -284,3 +253,4 @@
     say('Published. The site updates in about a minute.', true);
   }));
 })();
+      
