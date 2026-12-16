@@ -1,5 +1,24 @@
 [
   {
+    "id": 1797444515312,
+    "kind": "signal",
+    "index": "12",
+    "title": "BTC SHORT",
+    "body": "Bitcoin is falling hard, dollar strength dominance is contributing for the price decline due to higher interest rates.",
+    "coin": "BTC",
+    "logo": "data/img/logo-1797444515312.png",
+    "direction": "short",
+    "time": "Now",
+    "price": "42,856",
+    "probability": "60",
+    "sl": "43,100",
+    "tp1": "42,500",
+    "tp2": "42,250",
+    "tp3": "41,950",
+    "image": null,
+    "created": 1797444515
+  },
+  {
     "id": 1797411695250,
     "kind": "signal",
     "index": "57",
