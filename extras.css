@@ -78,4 +78,47 @@ body { background: radial-gradient(ellipse at 50% 0%, #14302d 0%, var(--fs-bg) 6
 .cms-panel { position: fixed; inset: 0; z-index: 50; overflow-y: auto; background: rgba(5, 12, 12, .96); padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(24px + env(safe-area-inset-bottom, 0px)); }
 .cms-inner { max-width: 640px; margin: 0 auto; }
 .post-image { display: block; width: 100%; max-height: 360px; object-fit: cover; border-radius: 10px; margin-top: 10px; }
-         
+
+.post-signal { cursor: pointer; transition: border-color .15s; }
+.post-signal:hover, .post-signal:focus-visible { border-color: var(--fs-green); outline: none; }
+.tap-hint { color: var(--fs-muted); font-size: .75rem; margin: 6px 0 0; }
+.post-dir.big { font-size: .95rem; }
+.sheet { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center; background: rgba(5, 12, 12, .82); }
+.sheet-box { width: 100%; max-width: 560px; max-height: 90vh; overflow-y: auto; background: var(--fs-surface); border: 1px solid var(--fs-border); border-radius: 16px 16px 0 0; padding: 20px 20px calc(20px + env(safe-area-inset-bottom, 0px)); }
+.sheet-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.sheet-box h3 { margin: 12px 0 8px; font-size: 1.2rem; }
+.detail { margin: 0 0 12px; }
+.detail div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--fs-border); }
+.detail dt { color: var(--fs-muted); }
+.detail dd { margin: 0; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+@media (min-width: 640px) { .sheet { align-items: center; } .sheet-box { border-radius: 16px; } }
+
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+.hero-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+.mini-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--fs-border); background: var(--fs-surface); color: #e6edf3; font-size: .85rem; font-weight: 700; text-decoration: none; }
+.premium-btn { background: var(--fs-green); border-color: var(--fs-green); color: #04140c; }
+.wa-btn:hover { border-color: #25d366; }
+.btn.wa-link { display: inline-block; margin-top: 12px; background: #25d366; color: #04140c; text-decoration: none; }
+.social { margin-top: 40px; text-align: center; }
+.social p { color: var(--fs-muted); margin: 6px 0 0; }
+.premium { scroll-margin-top: 16px; margin-bottom: 40px; }
+#pay-address.flash { animation: payflash 1.6s ease; }
+@keyframes payflash { 0%, 100% { box-shadow: 0 0 0 0 rgba(20, 229, 122, 0); } 30% { box-shadow: 0 0 0 4px rgba(20, 229, 122, .7); } }
+.alts { margin-top: 40px; }
+.alt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }
+.alt-card { background: var(--fs-surface); border: 1px solid var(--fs-border); border-radius: 14px; padding: 14px; transition: background .4s, border-color .4s; }
+.alt-card[data-tick="up"] { border-color: var(--fs-green); background: #0f2b25; }
+.alt-card[data-tick="down"] { border-color: #ff5d6c; background: #2a1519; }
+.alt-head { display: flex; align-items: center; gap: 8px; }
+.alt-price { margin: 10px 0 2px; font-weight: 700; font-size: 1.05rem; font-variant-numeric: tabular-nums; word-break: break-all; }
+.alt-change { font-size: .85rem; font-weight: 600; color: var(--fs-muted); }
+.alt-change[data-direction="up"] { color: var(--fs-green); }
+.alt-change[data-direction="down"] { color: #ff5d6c; }
+.coin-logo { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 30px; height: 30px; border-radius: 50%; overflow: hidden; background: var(--fs-bg); border: 1px solid var(--fs-border); color: var(--fs-green); font-weight: 700; font-size: .8rem; }
+.coin-logo img { width: 100%; height: 100%; object-fit: cover; }
+.signal-row { display: flex; align-items: center; gap: 10px; margin: 10px 0 6px; }
+.signal-row h3 { margin: 0; }
+.coin-about { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--fs-border); }
+.coin-about h4 { margin: 0 0 8px; }
+.coin-links { display: flex; gap: 14px; flex-wrap: wrap; margin: 10px 0 0; }
