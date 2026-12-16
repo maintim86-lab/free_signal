@@ -1,24 +1,5 @@
 [
   {
-    "id": 1797409035800,
-    "kind": "signal",
-    "index": "61",
-    "title": "BTC SHORT",
-    "body": "Wait for entry Sell short at 44,935 stop at 45,385 tp at 44,486",
-    "coin": "BTC",
-    "logo": "data/img/logo-1797409035800.png",
-    "direction": "short",
-    "time": "Wait for entry",
-    "price": "44,935",
-    "probability": "61",
-    "sl": "45,300",
-    "tp1": "44484",
-    "tp2": "44,020",
-    "tp3": "43,896",
-    "image": null,
-    "created": 1797409035
-  },
-  {
     "id": 1797408717021,
     "kind": "blog",
     "title": "Btc bearish",
