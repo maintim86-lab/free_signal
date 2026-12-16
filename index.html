@@ -6,10 +6,10 @@
     <meta name="theme-color" content="#0a1818" />
     <meta
       name="description"
-      content="Live BTC, ETH, and SOL prices with 24-hour market changes."
+      content="Free crypto trade signals, premium signals, and live BTC, ETH, SOL and altcoin prices."
     />
     <link rel="icon" href="logo-mark.png" />
-    <title>Free Signal — Live Markets</title>
+    <title>Free Signals — Live Markets</title>
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="extras.css" />
     <script src="posts.js" defer></script>
@@ -33,9 +33,28 @@
       <main>
         <section class="intro" aria-labelledby="page-title">
           <p class="eyebrow"><span class="eyebrow-line"></span>Market dashboard</p>
-          <h1 id="page-title">Your market,<br /><span>in real time.</span></h1>
-          <p class="intro-copy">Follow the latest prices for the assets on our watchlist.</p>
+          <h1 id="page-title">Free<br /><span>signals.</span></h1>
+          <p class="intro-copy">Fresh trade signals from our team, plus live prices for the assets we follow.</p>
+          <div class="hero-actions">
+            <a class="mini-btn premium-btn" href="#premium">⭐ Get premium signals</a>
+            <a class="mini-btn wa-btn" href="https://whatsapp.com/channel/0029VbEyQL7BFLgODDmv0L2O" target="_blank" rel="noopener noreferrer">💬 WhatsApp channel</a>
+          </div>
         </section>
+
+        <section class="feed-section" aria-labelledby="feed-title">
+          <div class="section-heading">
+            <div><h2 id="feed-title">Signals &amp; blog</h2><p>Latest posts from the Free Signal team</p></div>
+          </div>
+          <div class="tabs" role="group" aria-label="Filter posts">
+            <button class="tab" type="button" data-kind="all" aria-pressed="true">All</button>
+            <button class="tab" type="button" data-kind="signal" aria-pressed="false">Signals</button>
+            <button class="tab" type="button" data-kind="blog" aria-pressed="false">Blog</button>
+            <button class="tab" type="button" data-kind="update" aria-pressed="false">Updates</button>
+          </div>
+          <div class="feed" id="post-feed" aria-live="polite"><p class="muted">Loading posts…</p></div>
+        </section>
+
+        
 
         <section class="market-section" aria-labelledby="market-title">
           <div class="section-heading">
@@ -95,6 +114,14 @@
               <p class="coin-updated" id="time-SOL">Awaiting price feed</p>
             </article>
           </div>
+        </section>
+
+        <section class="alts" aria-labelledby="alts-title">
+          <div class="section-heading">
+            <div><h2 id="alts-title">Live altcoin prices</h2><p>Binance USDT pairs · 24h change</p></div>
+            <span class="updated" id="alts-updated">Connecting…</span>
+          </div>
+          <div class="alt-grid" id="alt-grid"></div>
         </section>
 
         <section class="insights-grid" aria-label="Additional market data">
@@ -157,7 +184,23 @@
           </div>
         </section>
 
-        <section class="premium" aria-labelledby="premium-title">
+        
+
+        
+
+        
+              <section class="social" aria-labelledby="social-title">
+          <h2 id="social-title">Follow us</h2>
+          <p>Get signals and updates on WhatsApp.</p>
+          <a class="btn wa-link" href="https://whatsapp.com/channel/0029VbEyQL7BFLgODDmv0L2O" target="_blank" rel="noopener noreferrer">💬 Join our WhatsApp channel</a>
+        </section>
+
+        <aside class="notice">
+          <span class="notice-icon" aria-hidden="true">i</span>
+          <p>Prices are provided by Coinbase; index data by CoinGecko; and the gainer scan by Binance. Figures may differ across exchanges. Crypto is volatile; this page is for information only, not financial advice.</p>
+        </aside>
+
+        <section class="premium" id="premium" aria-labelledby="premium-title">
           <div class="premium-card">
             <div>
               <span class="market-tag">Premium</span>
@@ -172,24 +215,6 @@
             <p class="pay-note">Send only to this address and double-check the network before paying. Crypto payments can't be reversed.</p>
           </div>
         </section>
-
-        <section class="feed-section" aria-labelledby="feed-title">
-          <div class="section-heading">
-            <div><h2 id="feed-title">Signals &amp; blog</h2><p>Latest posts from the Free Signal team</p></div>
-          </div>
-          <div class="tabs" role="group" aria-label="Filter posts">
-            <button class="tab" type="button" data-kind="all" aria-pressed="true">All</button>
-            <button class="tab" type="button" data-kind="signal" aria-pressed="false">Signals</button>
-            <button class="tab" type="button" data-kind="blog" aria-pressed="false">Blog</button>
-            <button class="tab" type="button" data-kind="update" aria-pressed="false">Updates</button>
-          </div>
-          <div class="feed" id="post-feed" aria-live="polite"><p class="muted">Loading posts…</p></div>
-        </section>
-
-        <aside class="notice">
-          <span class="notice-icon" aria-hidden="true">i</span>
-          <p>Prices are provided by Coinbase; index data by CoinGecko; and the gainer scan by Binance. Figures may differ across exchanges. Crypto is volatile; this page is for information only, not financial advice.</p>
-        </aside>
       </main>
 
       <footer class="footer">
