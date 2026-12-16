@@ -65,20 +65,6 @@
     "created": 1797408717
   },
   {
-    "id": 1797296260122,
-    "kind": "signal",
-    "title": "Signal 1",
-    "body": "",
-    "coin": "",
-    "direction": "",
-    "entry": "",
-    "sl": "",
-    "tp1": "",
-    "tp2": "",
-    "image": null,
-    "created": 1797296260
-  },
-  {
     "id": 1797296260123,
     "kind": "signal",
     "title": "Signal 2",
