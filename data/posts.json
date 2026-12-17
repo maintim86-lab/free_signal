@@ -1,5 +1,24 @@
 [
   {
+    "id": 1797484406696,
+    "kind": "signal",
+    "index": "59",
+    "title": "DOGS LONG",
+    "body": "Coins in the ton project are waking up don't miss dogs.",
+    "coin": "DOGS",
+    "logo": "data/img/logo-1797484406696.png",
+    "direction": "long",
+    "time": "Buy now",
+    "price": "0.002210",
+    "probability": "80",
+    "sl": "",
+    "tp1": "0.002650",
+    "tp2": "0.00310",
+    "tp3": "0.00420",
+    "image": null,
+    "created": 1797484406
+  },
+  {
     "id": 1797484096062,
     "kind": "signal",
     "index": "23",
