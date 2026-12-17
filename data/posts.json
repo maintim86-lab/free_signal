@@ -1,5 +1,24 @@
 [
   {
+    "id": 1797484096062,
+    "kind": "signal",
+    "index": "23",
+    "title": "SIREN LONG",
+    "body": "This token is an early stage project buying now may be a good idea.",
+    "coin": "SIREN",
+    "logo": "data/img/logo-1797484096062.png",
+    "direction": "long",
+    "time": "Buy now 8 am",
+    "price": "0.01453",
+    "probability": "80",
+    "sl": "0.01200",
+    "tp1": "0.0200",
+    "tp2": "0.0400",
+    "tp3": "0.0657",
+    "image": null,
+    "created": 1797484096
+  },
+  {
     "id": 1797483726253,
     "kind": "signal",
     "index": "11",
