@@ -23,7 +23,7 @@ const distance = (price, level) => {
   const to = toNumber(level);
   return from > 0 && to > 0 ? `${to >= from ? '+' : ''}${(((to - from) / from) * 100).toFixed(2)}%` : '';
 };
-const signalLabel = (post) => (post.index ? `Signal #${post.index}` : 'Signal');
+const signalLabel = (post) => post.label || (post.index ? `Signal #${post.index}` : 'Signal');
 const signalTime = (post) => post.time || new Date(post.created * 1000).toLocaleString();
 
 // Round coin logo: the uploaded logo, else the coin's public icon, else its first letter.
@@ -132,6 +132,8 @@ function openSignal(post) {
   add('Price', price);
   if (post.entry && post.entry !== price) add('Entry', post.entry);
   add('Probability', withPercent(post.probability));
+  add('Liquidation zone', post.zone);
+  add('Liquidation dominance', post.strength);
   add('Stop loss', post.sl, distance(price, post.sl));
   add('TP1', post.tp1, distance(price, post.tp1));
   add('TP2', post.tp2, distance(price, post.tp2));
@@ -173,7 +175,7 @@ function renderSignal(post, onDelete) {
 
   const levels = el('dl', 'levels');
   [['Price', post.price || post.entry], ['Probability', withPercent(post.probability)],
-   ['Stop loss', post.sl], ['TP1', post.tp1], ['TP2', post.tp2], ['TP3', post.tp3]].forEach(([label, value]) => {
+   ['Liq. zone', post.zone], ['Dominance', post.strength], ['Stop loss', post.sl], ['TP1', post.tp1], ['TP2', post.tp2], ['TP3', post.tp3]].forEach(([label, value]) => {
     if (!value) return;
     const box = el('div');
     box.append(el('dt', null, label), el('dd', null, value));
