@@ -15,6 +15,7 @@
     <script src="posts.js" defer></script>
     <script src="cms.js" defer></script>
     <script src="app.js" defer></script>
+    <script src="liquidations.js" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -55,6 +56,21 @@
         </section>
 
         
+
+        <section class="liq" aria-labelledby="liq-title">
+          <div class="section-heading">
+            <div><h2 id="liq-title">Auto liquidation signals</h2><p>Live Binance futures liquidations · updates by itself</p></div>
+            <span class="updated" id="liq-updated">Connecting…</span>
+          </div>
+          <div class="liq-totals">
+            <p><span id="liq-long">Longs liquidated --</span><span id="liq-short">Shorts liquidated --</span></p>
+            <div class="liq-bar" aria-hidden="true"><span class="long-liq" id="liq-long-bar"></span><span class="short-liq" id="liq-short-bar"></span></div>
+          </div>
+          <div class="feed" id="liq-signals" aria-live="polite"><p class="muted">Waiting for liquidations…</p></div>
+          <h3 class="liq-sub">Latest liquidations</h3>
+          <ul class="liq-feed" id="liq-feed"><li class="muted">Waiting for the next liquidation…</li></ul>
+          <p class="pay-note">Signals are generated automatically from liquidation clusters in the last 15 minutes: liquidated longs give a buy zone, liquidated shorts a sell zone. A heuristic, not financial advice.</p>
+        </section>
 
         <section class="market-section" aria-labelledby="market-title">
           <div class="section-heading">
@@ -223,5 +239,4 @@
       </footer>
     </div>
   </body>
-              </html>
-  
+</html>
