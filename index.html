@@ -16,6 +16,7 @@
     <script src="cms.js" defer></script>
     <script src="app.js" defer></script>
     <script src="liquidations.js" defer></script>
+    <script src="agent.js" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -56,6 +57,15 @@
         </section>
 
         
+
+        <section class="agent" id="agent-section" aria-labelledby="agent-title" hidden>
+          <div class="section-heading">
+            <div><h2 id="agent-title">AI agent signals</h2><p>Generated automatically on the 15m chart · every signal is saved</p></div>
+          </div>
+          <div class="feed" id="agent-list" aria-live="polite"></div>
+          <button class="link-btn" type="button" id="agent-more" hidden>Show more</button>
+          <p class="pay-note">The agent is a machine-learning model. Confidence is its class probability, not a win rate. Not financial advice.</p>
+        </section>
 
         <section class="liq" aria-labelledby="liq-title">
           <div class="section-heading">

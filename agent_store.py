@@ -1,0 +1,190 @@
+"""Saves every signal the agent generates, formats it, and mirrors it to the website.
+
+SQLite keeps the full history for the bot. The website reads data/agent-signals.json from your GitHub repo,
+which is updated through the GitHub contents API when GITHUB_TOKEN and GITHUB_REPO are set.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+DATABASE_PATH = Path(os.getenv("DATABASE_PATH", "free_signal.sqlite3"))
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
+GITHUB_REPO = os.getenv("GITHUB_REPO", "").strip()
+GITHUB_BRANCH = os.getenv("GITHUB_BRANCH", "main").strip() or "main"
+SIGNALS_PATH = os.getenv("AGENT_SIGNALS_PATH", "data/agent-signals.json").strip()
+COOLDOWN_SECONDS = int(os.getenv("AGENT_COOLDOWN_MINUTES", "120")) * 60
+
+
+def init_table(db_path: Path = DATABASE_PATH) -> None:
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS agent_signals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL,
+                interval TEXT NOT NULL,
+                direction TEXT NOT NULL,
+                alternative INTEGER NOT NULL DEFAULT 0,
+                confidence REAL NOT NULL,
+                entry REAL NOT NULL,
+                tp REAL NOT NULL,
+                sl REAL NOT NULL,
+                atr REAL,
+                source TEXT,
+                backtest TEXT,
+                created INTEGER NOT NULL
+            )"""
+        )
+
+
+def _row(record: sqlite3.Row) -> dict:
+    row = dict(record)
+    row["alternative"] = bool(row["alternative"])
+    row["backtest"] = json.loads(row["backtest"]) if row.get("backtest") else None
+    return row
+
+
+def save_signal(sig: dict, db_path: Path = DATABASE_PATH) -> dict:
+    created = int(sig.get("generated_at") or time.time())
+    with sqlite3.connect(db_path) as connection:
+        cursor = connection.execute(
+            """INSERT INTO agent_signals
+               (symbol, interval, direction, alternative, confidence, entry, tp, sl, atr, source, backtest, created)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (sig["symbol"], sig.get("interval", "15m"), sig["direction"], int(bool(sig.get("alternative"))),
+             sig["confidence"], sig["entry"], sig["tp"], sig["sl"], sig.get("atr"), sig.get("source"),
+             json.dumps(sig.get("backtest")), created),
+        )
+        connection.row_factory = sqlite3.Row
+        record = connection.execute("SELECT * FROM agent_signals WHERE id = ?", (cursor.lastrowid,)).fetchone()
+    return _row(record)
+
+
+def recent_signals(limit: int = 5, db_path: Path = DATABASE_PATH) -> list[dict]:
+    with sqlite3.connect(db_path) as connection:
+        connection.row_factory = sqlite3.Row
+        records = connection.execute("SELECT * FROM agent_signals ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [_row(record) for record in records]
+
+
+def is_duplicate(sig: dict, db_path: Path = DATABASE_PATH, now: float | None = None) -> bool:
+    """True if the same symbol already got a real (non-alternative) signal in this direction recently."""
+    cutoff = int(now or time.time()) - COOLDOWN_SECONDS
+    with sqlite3.connect(db_path) as connection:
+        found = connection.execute(
+            "SELECT 1 FROM agent_signals WHERE symbol = ? AND direction = ? AND alternative = 0 AND created >= ? LIMIT 1",
+            (sig["symbol"], sig["direction"], cutoff),
+        ).fetchone()
+    return found is not None
+
+
+# ---------------------------------------------------------------- formatting
+def _price(value: float) -> str:
+    value = float(value)
+    return f"{value:.1f}" if value >= 1000 else f"{value:.3f}" if value >= 1 else f"{value:.5f}" if value >= 0.01 else f"{value:.8f}"
+
+
+def _utc(timestamp: int) -> str:
+    return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(timestamp))
+
+
+def _backtest_line(backtest: dict | None) -> str:
+    if not backtest:
+        return "Backtest: not enough history."
+    if backtest.get("hit_rate") is None:
+        return f"Backtest ({backtest['days']}d): the agent made no LONG/SHORT calls."
+    return (f"Backtest ({backtest['days']}d holdout): {backtest['hit_rate']}% of {backtest['calls']} calls "
+            f"hit their target first (about {backtest['chance']}% by chance).")
+
+
+def format_text(sig: dict) -> str:
+    buy = sig["direction"] == "LONG"
+    lines = [
+        f"AI AGENT SIGNAL: {sig['symbol']} ({sig.get('interval', '15m')})",
+        f"Direction  : {'BUY (LONG)' if buy else 'SELL (SHORT)'}" + ("  [weak: no clear setup]" if sig.get("alternative") else ""),
+        f"Confidence : {sig['confidence']:.2f}%",
+        f"Entry      : {_price(sig['entry'])}",
+        f"Take profit: {_price(sig['tp'])}",
+        f"Stop loss  : {_price(sig['sl'])}",
+        _backtest_line(sig.get("backtest")),
+        "Confidence is the model's class probability, not a win rate. Not financial advice.",
+    ]
+    return "\n".join(lines)
+
+
+def format_list(rows: list[dict]) -> str:
+    out = ["Latest agent signals"]
+    for row in rows:
+        buy = row["direction"] == "LONG"
+        out.append(
+            f"\n{'🟢' if buy else '🔴'} {row['symbol']} {row['direction']}{' (weak)' if row['alternative'] else ''}"
+            f" · {row['confidence']:.1f}% · {_utc(row['created'])}\n"
+            f"Entry {_price(row['entry'])} | TP {_price(row['tp'])} | SL {_price(row['sl'])}"
+        )
+    return "\n".join(out)
+
+
+def to_post(row: dict) -> dict:
+    """The website's signal card format (see posts.js)."""
+    buy = row["direction"] == "LONG"
+    base = row["symbol"][:-4] if row["symbol"].endswith("USDT") else row["symbol"]
+    body = (
+        f"AI agent signal on the {row.get('interval', '15m')} chart. The target is 1.5 ATR and the stop 1.0 ATR "
+        f"from the entry. " + (
+            "The model saw no clear setup, so this is only the stronger side. " if row["alternative"] else ""
+        ) + _backtest_line(row.get("backtest")) + " Not financial advice."
+    )
+    return {
+        "id": f"ai-{row['symbol']}-{row['created']}", "kind": "signal", "auto": True, "label": "AI",
+        "title": f"{base} {row['direction']}" + (" (weak)" if row["alternative"] else ""),
+        "coin": base.replace("1000", "", 1) if base.startswith("1000") else base,
+        "direction": "long" if buy else "short", "time": _utc(row["created"]),
+        "price": _price(row["entry"]), "sl": _price(row["sl"]), "tp1": _price(row["tp"]),
+        "strength": f"{row['confidence']:.1f}%", "strengthLabel": "Model confidence",
+        "body": body, "created": row["created"], "alternative": row["alternative"],
+    }
+
+
+# ---------------------------------------------------------------- website mirror
+def mirror_to_github(posts: list[dict], max_items: int = 200) -> bool:
+    """Prepend `posts` to data/agent-signals.json in the repo. Returns False (and logs) if it cannot."""
+    if not (GITHUB_TOKEN and GITHUB_REPO):
+        logger.info("GITHUB_TOKEN / GITHUB_REPO not set: signals are saved in the bot only.")
+        return False
+    import requests
+
+    url = f"https://api.github.com/repos/{GITHUB_REPO}/contents/{SIGNALS_PATH}"
+    headers = {"Accept": "application/vnd.github+json", "Authorization": f"Bearer {GITHUB_TOKEN}"}
+    for attempt in range(3):
+        try:
+            current = requests.get(url, params={"ref": GITHUB_BRANCH}, headers=headers, timeout=20)
+            if current.status_code == 404:
+                existing, sha = [], None
+            else:
+                current.raise_for_status()
+                data = current.json()
+                existing, sha = json.loads(base64.b64decode(data["content"])), data["sha"]
+            new_ids = {post["id"] for post in posts}
+            merged = (posts + [p for p in existing if p.get("id") not in new_ids])[:max_items]
+            body = {
+                "message": "Agent signals",
+                "content": base64.b64encode(json.dumps(merged, indent=2).encode()).decode(),
+                "branch": GITHUB_BRANCH,
+            }
+            if sha:
+                body["sha"] = sha
+            put = requests.put(url, headers=headers, json=body, timeout=20)
+            if put.status_code in (409, 422) and attempt < 2:
+                continue
+            put.raise_for_status()
+            return True
+        except Exception:
+            logger.exception("Could not update %s on GitHub", SIGNALS_PATH)
+    return False

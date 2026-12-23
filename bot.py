@@ -20,6 +20,8 @@ from telegram.ext import (
     filters,
 )
 
+import agent_store
+
 logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -35,10 +37,34 @@ ADMIN_USER_IDS = {
     for value in os.getenv("ADMIN_USER_IDS", "").split(",")
     if value.strip()
 }
-# Telegram username of the super admin (with or without @). Pressing the admin button signs in directly.
-SUPER_ADMIN_USERNAME = os.getenv("SUPER_ADMIN_USER_NAME", "").strip().lstrip("@").lower()
+BOT_VERSION = "2026-12-15"
+
+
+def _parse_admins(raw: str) -> tuple[set[str], set[int]]:
+    """SUPER_ADMIN_USER_NAME can hold usernames and/or numeric Telegram ids, comma separated."""
+    usernames: set[str] = set()
+    ids: set[int] = set()
+    for token in raw.split(","):
+        token = token.strip().strip("\"'").strip().lstrip("@").strip().lower()
+        if not token:
+            continue
+        if token.isdigit():
+            ids.add(int(token))
+        else:
+            usernames.add(token)
+    return usernames, ids
+
+
+SUPER_ADMIN_USERNAMES, SUPER_ADMIN_IDS = _parse_admins(
+    os.getenv("SUPER_ADMIN_USER_NAME") or os.getenv("SUPER_ADMIN_USERNAME") or ""
+)
 
 MAX_FILE_BYTES = 1_000_000
+AGENT_SYMBOLS = [s.strip().upper() for s in os.getenv("AGENT_SYMBOLS", "BTC,ETH,SOL,BNB,XRP").split(",") if s.strip()]
+AGENT_SCAN_MINUTES = max(5, int(os.getenv("AGENT_SCAN_MINUTES", "15")))
+AGENT_AUTOSCAN = os.getenv("AGENT_AUTOSCAN", "1") != "0"
+AGENT_CHAT_ID = os.getenv("AGENT_CHAT_ID", "").strip()
+_agent_lock: asyncio.Lock | None = None
 POST_LABELS = {"blog": "Blog post", "update": "Update"}
 
 TEMPLATE_CSV = (
@@ -228,29 +254,46 @@ def set_setting(key: str, value: str, db_path: Path = DATABASE_PATH) -> None:
 
 
 # ---------------------------------------------------------------- admin identity
-def is_admin(user) -> bool:
-    """True for ADMIN_USER_IDS and for the SUPER_ADMIN_USER_NAME account.
-
-    The first time the super admin's username is seen, their numeric Telegram id is saved and
-    used from then on, so someone who later takes over a released username cannot get in.
-    """
+def admin_status(user) -> tuple[bool, str]:
+    """Return (is_admin, explanation). The explanation is only ever shown to the user themselves."""
     if user is None:
-        return False
-    if user.id in ADMIN_USER_IDS:
-        return True
-    if not SUPER_ADMIN_USERNAME:
-        return False
-    key = f"super_admin_id:{SUPER_ADMIN_USERNAME}"
+        return False, "No Telegram user on this update."
+    if user.id in ADMIN_USER_IDS or user.id in SUPER_ADMIN_IDS:
+        return True, "Your Telegram id is on the admin list."
+    if not (SUPER_ADMIN_USERNAMES or SUPER_ADMIN_IDS or ADMIN_USER_IDS):
+        return False, (
+            "No admin is set up on this bot. Add SUPER_ADMIN_USER_NAME to the variables of the service "
+            "running bot.py, then redeploy."
+        )
+    username = (getattr(user, "username", None) or "").lower()
     try:
-        bound = get_setting(key)
-        if bound is not None:
-            return str(user.id) == bound
-        if (getattr(user, "username", None) or "").lower() == SUPER_ADMIN_USERNAME:
-            set_setting(key, str(user.id))
-            return True
+        for name in SUPER_ADMIN_USERNAMES:
+            key = f"super_admin_id:{name}"
+            bound = get_setting(key)
+            if bound is not None and str(user.id) == bound:
+                return True, "Signed in by username."
+            if username == name:
+                if bound is None:
+                    # First sign-in: remember the numeric id so a later owner of the same username cannot get in.
+                    set_setting(key, str(user.id))
+                    return True, "Signed in by username."
+                return False, (
+                    "Your username is already linked to a different Telegram account. "
+                    f"To override, add {user.id} to ADMIN_USER_IDS and redeploy."
+                )
     except sqlite3.Error:
         logger.exception("Could not check admin status")
-    return False
+        return False, "The bot database could not be read. Check the bot logs."
+    if not username:
+        return False, (
+            "Your Telegram account has no username. Set one in Telegram Settings, "
+            f"or add your id {user.id} to ADMIN_USER_IDS (or SUPER_ADMIN_USER_NAME) and redeploy."
+        )
+    return False, f"Your username @{username} does not match SUPER_ADMIN_USER_NAME."
+
+
+def is_admin(user) -> bool:
+    return admin_status(user)[0]
 
 
 # ---------------------------------------------------------------- signal files (CSV / JSON)
@@ -400,6 +443,7 @@ def home_keyboard() -> InlineKeyboardMarkup:
         [InlineKeyboardButton("Free signals", callback_data="free")],
         [InlineKeyboardButton("Premium signals", callback_data="premium")],
         [InlineKeyboardButton("AI signals", callback_data="btc")],
+        [InlineKeyboardButton("Agent signals", callback_data="agent")],
         [
             InlineKeyboardButton("Blog", callback_data="blog"),
             InlineKeyboardButton("Updates", callback_data="update"),
@@ -514,4 +558,491 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         )
 
 
-async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if update.message:
+        await update.message.reply_text(
+            "Use the buttons to view signals, the blog and updates.\n"
+            "/btc (or the AI signals button) shows the AI signals.\n"
+            "/agent shows the latest AI agent signals; admins can run /analyze SOL.\n"
+            "/whoami shows your Telegram id and admin status.\n"
+            "Admins: tap ✍️ Admin or send /admin to upload signal and AI signal files, "
+            "add or edit blogs and updates with images, or use /publish_free and /publish_premium <message>."
+        )
+
+
+async def is_premium_member(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    user = update.effective_user
+    if user is None:
+        return False
+    if is_admin(user):
+        return True
+    if not PREMIUM_CHAT_ID:
+        return False
+    try:
+        member = await context.bot.get_chat_member(PREMIUM_CHAT_ID, user.id)
+    except TelegramError:
+        logger.exception("Could not verify premium membership for user %s", user.id)
+        return False
+    return member.status in {"member", "administrator", "creator"} or bool(
+        getattr(member, "is_member", False)
+    )
+
+
+# ---------------------------------------------------------------- buttons
+async def handle_admin_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    if not is_admin(query.from_user):
+        await query.edit_message_text(
+            "The admin area is only for the bot admin. Send /whoami to see why.", reply_markup=home_keyboard()
+        )
+        return
+    data = query.data
+    state = context.user_data
+    chat_id = query.message.chat_id if query.message else query.from_user.id
+
+    if data == "admin":
+        state.pop("awaiting", None)
+        state.pop("pending_image", None)
+        await query.edit_message_text(ADMIN_PANEL_TEXT, reply_markup=admin_keyboard())
+    elif data in {"admin_blog", "admin_update"}:
+        kind = data.removeprefix("admin_")
+        state["awaiting"] = kind
+        state.pop("pending_image", None)
+        await query.edit_message_text(
+            f"New {POST_LABELS[kind].lower()}.\n\n"
+            "Send a photo with a caption, or plain text. The first line is the title, "
+            "the rest is the text.\n"
+            "For a long text with an image, send the photo first with no caption, "
+            "then send the title and text.\n"
+            "Send /cancel to stop."
+        )
+    elif data == "admin_upload":
+        state["awaiting"] = "signals"
+        await query.edit_message_text(
+            "Send a .csv or .json file now for the free and premium signals.\n\n"
+            "Columns: kind (free or premium), coin, direction, entry, sl, tp1, tp2, body. "
+            "Or use a single content column for ready-made text.\n"
+            "Each kind found in the file replaces the current signal of that kind. "
+            "Kinds not in the file are left alone. Templates are below."
+        )
+        await context.bot.send_document(chat_id, TEMPLATE_CSV.encode(), filename="signals_template.csv")
+        await context.bot.send_document(chat_id, TEMPLATE_JSON.encode(), filename="signals_template.json")
+    elif data == "admin_ai":
+        state["awaiting"] = "ai"
+        await query.edit_message_text(
+            "Send a .csv or .json file now for the AI signals.\n\n"
+            "Columns: coin, timeframe, direction (up/down), price, confidence, suggestion "
+            "(LONG/SHORT/NEUTRAL), entry, sl, tp1, tp2, body. Or use a content column for ready-made text.\n"
+            "The file replaces all AI signals shown to users, and the AI signals button uses it "
+            "instead of the live agent until you clear it. Templates are below."
+        )
+        await context.bot.send_document(chat_id, AI_TEMPLATE_CSV.encode(), filename="ai_signals_template.csv")
+        await context.bot.send_document(chat_id, AI_TEMPLATE_JSON.encode(), filename="ai_signals_template.json")
+    elif data == "admin_ai_clear":
+        clear_ai_signals()
+        await query.edit_message_text(
+            "Uploaded AI signals cleared. The AI signals button now uses the live agent again.",
+            reply_markup=admin_keyboard(),
+        )
+    elif data == "admin_posts" or data.startswith("del:"):
+        if data.startswith("del:"):
+            try:
+                delete_post(int(data.split(":", 1)[1]))
+            except (ValueError, sqlite3.Error):
+                logger.exception("Could not delete post")
+        state.pop("awaiting", None)
+        text, markup = _posts_menu()
+        await query.edit_message_text(text, reply_markup=markup)
+    else:  # post:<id>, edit:<id>, img:<id>, noimg:<id>
+        action, _, raw = data.partition(":")
+        post = get_post(int(raw)) if raw.isdigit() else None
+        if post is None:
+            text, markup = _posts_menu()
+            await query.edit_message_text("That post no longer exists.\n\n" + text, reply_markup=markup)
+        elif action == "post":
+            state.pop("awaiting", None)
+            text, markup = _post_menu(post)
+            await query.edit_message_text(text, reply_markup=markup)
+        elif action == "edit":
+            state["awaiting"] = f"edit:{post['id']}"
+            await query.edit_message_text(
+                "Send the new title on the first line and the text below it. "
+                "The image stays as it is. /cancel to stop."
+            )
+        elif action == "img":
+            state["awaiting"] = f"img:{post['id']}"
+            await query.edit_message_text("Send the new photo. /cancel to stop.")
+        elif action == "noimg":
+            set_post_image(post["id"], None)
+            text, markup = _post_menu(get_post(post["id"]))
+            await query.edit_message_text(text, reply_markup=markup)
+
+
+async def handle_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    if query is None:
+        return
+    await query.answer()
+
+    if query.data == "admin" or query.data.startswith(("admin_", "del:", "post:", "edit:", "img:", "noimg:")):
+        await handle_admin_button(update, context)
+        return
+
+    if query.data == "home":
+        await query.edit_message_text(
+            "Welcome to Free Signal. Choose an option below.", reply_markup=home_keyboard()
+        )
+        return
+
+    if query.data == "free":
+        content = get_signal("free")
+        text = content or "No free signal has been published yet. Please check back later."
+        await query.edit_message_text(text, reply_markup=home_keyboard())
+        return
+
+    if query.data == "premium":
+        if not await is_premium_member(update, context):
+            text = "Premium signals are for members of our premium channel."
+            keyboard = (
+                InlineKeyboardMarkup([[InlineKeyboardButton("View premium access", url=PREMIUM_URL)]])
+                if PREMIUM_URL
+                else home_keyboard()
+            )
+            await query.edit_message_text(text, reply_markup=keyboard)
+            return
+        content = get_signal("premium")
+        text = content or "No premium signal has been published yet. Please check back later."
+        await query.edit_message_text(text, reply_markup=home_keyboard())
+        return
+
+    if query.data == "agent":
+        rows = await asyncio.to_thread(agent_store.recent_signals, 5)
+        text = agent_store.format_list(rows) if rows else "The agent has not generated a signal yet. Please check back soon."
+        await query.edit_message_text(text, reply_markup=home_keyboard())
+        return
+
+    if query.data in POST_LABELS:
+        label = "blog posts" if query.data == "blog" else "updates"
+        posts = list_posts(query.data, 5)
+        if not posts:
+            await query.edit_message_text(f"No {label} yet. Please check back later.", reply_markup=home_keyboard())
+            return
+        chat_id = query.message.chat_id if query.message else query.from_user.id
+        await query.edit_message_text(f"Latest {label}:")
+        for post in reversed(posts):
+            await send_post(context.bot, chat_id, post)
+        await context.bot.send_message(chat_id, "Menu", reply_markup=home_keyboard())
+        return
+
+    if query.data == "btc":
+        await query.edit_message_text("Loading AI signals, one moment...")
+        text = await asyncio.to_thread(_btc_signal_text)
+        await query.edit_message_text(text, reply_markup=home_keyboard())
+        return
+
+    await query.edit_message_text("That button is from an older menu. Send /start to refresh.", reply_markup=home_keyboard())
+
+
+# ---------------------------------------------------------------- admin commands and uploads
+async def whoami_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    message = update.effective_message
+    user = update.effective_user
+    if message is None or user is None:
+        return
+    ok, reason = admin_status(user)
+    await message.reply_text(
+        f"Your Telegram id: {user.id}\n"
+        f"Your username: {'@' + user.username if user.username else '(none)'}\n"
+        f"Admin: {'yes' if ok else 'no'}\n{reason}\n"
+        f"Bot version: {BOT_VERSION}"
+    )
+
+
+async def admin_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    message = update.effective_message
+    if message is None:
+        return
+    if not is_admin(update.effective_user):
+        await message.reply_text("This command is restricted to bot admins. Send /whoami to see why.")
+        return
+    context.user_data.pop("awaiting", None)
+    await message.reply_text(ADMIN_PANEL_TEXT, reply_markup=admin_keyboard())
+
+
+async def cancel_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    context.user_data.pop("awaiting", None)
+    context.user_data.pop("pending_image", None)
+    if update.effective_message:
+        await update.effective_message.reply_text("Cancelled.", reply_markup=home_keyboard())
+
+
+async def admin_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Text or photo from the admin while writing a post, editing a post, or replacing an image."""
+    message = update.effective_message
+    if message is None or not is_admin(update.effective_user):
+        return
+    awaiting = context.user_data.get("awaiting")
+    if awaiting is None:
+        await message.reply_text("Tap ✍️ Admin or send /admin to choose an action.")
+        return
+    text = (message.caption or message.text or "").strip()
+
+    if awaiting.startswith("img:"):
+        if not message.photo:
+            await message.reply_text("Please send a photo, or /cancel.")
+            return
+        set_post_image(int(awaiting[4:]), message.photo[-1].file_id)
+        context.user_data.pop("awaiting", None)
+        await message.reply_text("Image saved.", reply_markup=admin_keyboard())
+        return
+
+    editing = awaiting.startswith("edit:")
+    if awaiting not in POST_LABELS and not editing:
+        await message.reply_text("Send a .csv or .json file, or /cancel.")
+        return
+
+    pending = None if editing else context.user_data.pop("pending_image", None)
+    image = message.photo[-1].file_id if message.photo else pending
+    if message.photo and not text:
+        if editing:
+            await message.reply_text("Send the new title and text. To change the image, tap Replace image.")
+            return
+        context.user_data["pending_image"] = image
+        await message.reply_text("Image received. Now send the title on the first line and the text below it.")
+        return
+
+    title, _, body = text.partition("\n")
+    title, body = title.strip(), body.strip()
+    if not title or len(title) > 200 or len(body) > 4000:
+        if pending and not message.photo:
+            context.user_data["pending_image"] = pending
+        await message.reply_text("Start with a title (up to 200 characters); the text can be up to 4000.")
+        return
+    try:
+        if editing:
+            post_id = int(awaiting[5:])
+            update_post_text(post_id, title, body)
+            if message.photo:
+                set_post_image(post_id, image)
+        else:
+            add_post(awaiting, title, body, image)
+    except (OSError, sqlite3.Error):
+        logger.exception("Failed to save post")
+        await message.reply_text("The post could not be saved. Check the bot logs.")
+        return
+    context.user_data.pop("awaiting", None)
+    done = "Post updated." if editing else f"{POST_LABELS[awaiting]} published{' with image' if image else ''}."
+    await message.reply_text(done, reply_markup=admin_keyboard())
+
+
+async def admin_document(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """A .csv or .json file from the admin: AI signals if "Upload AI signals" was tapped, else free/premium."""
+    message = update.effective_message
+    if message is None or message.document is None or not is_admin(update.effective_user):
+        return
+    document = message.document
+    name = document.file_name or ""
+    if not name.lower().endswith((".csv", ".json")):
+        await message.reply_text("Send a .csv or .json signals file.")
+        return
+    if (document.file_size or 0) > MAX_FILE_BYTES:
+        await message.reply_text("That file is too large (the limit is 1 MB).")
+        return
+    ai_mode = context.user_data.get("awaiting") == "ai"
+    try:
+        telegram_file = await document.get_file()
+        data = bytes(await telegram_file.download_as_bytearray())
+        rows = parse_signal_file(name, data)
+        if ai_mode:
+            items, notes = build_ai_updates(rows)
+            if items:
+                replace_ai_signals(items)
+            lines = (
+                [f"AI signals updated from {len(items)} row(s). The AI signals button and /btc now show them."]
+                if items else ["No AI signals were updated."]
+            )
+        else:
+            updates, notes = build_signal_updates(rows)
+            for kind, (content, _) in updates.items():
+                save_signal(kind, content)
+            lines = [f"Updated the {kind} signal from {count} row(s)." for kind, (_, count) in updates.items()]
+            if not updates:
+                lines.append("No signals were updated.")
+    except ValueError as exc:
+        await message.reply_text(f"Could not read the file: {exc}")
+        return
+    except (TelegramError, OSError, sqlite3.Error):
+        logger.exception("Signal file import failed")
+        await message.reply_text("The file could not be processed. Check the bot logs.")
+        return
+
+    context.user_data.pop("awaiting", None)
+    await message.reply_text("\n".join(lines + notes), reply_markup=admin_keyboard())
+
+
+def _agent_lock_for_loop() -> asyncio.Lock:
+    global _agent_lock
+    if _agent_lock is None:
+        _agent_lock = asyncio.Lock()
+    return _agent_lock
+
+
+def _run_agent(symbol: str) -> dict:
+    # Imported here so the bot still runs if the machine-learning packages are not installed.
+    try:
+        from signal_agent import generate_signal
+    except ImportError as exc:
+        raise RuntimeError("The signal agent needs the packages in requirements.txt.") from exc
+    return generate_signal(symbol)
+
+
+def _save_and_mirror(signals: list[dict]) -> list[dict]:
+    rows = [agent_store.save_signal(sig) for sig in signals]
+    agent_store.mirror_to_github([agent_store.to_post(row) for row in rows])
+    return rows
+
+
+async def agent_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    message = update.effective_message
+    if message is None:
+        return
+    rows = await asyncio.to_thread(agent_store.recent_signals, 10)
+    await message.reply_text(
+        agent_store.format_list(rows) if rows else "The agent has not generated a signal yet.",
+        reply_markup=home_keyboard(),
+    )
+
+
+async def analyze_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Admin: run the agent now on any Binance perpetual symbol, save the signal and show it."""
+    message = update.effective_message
+    if message is None:
+        return
+    if not is_admin(update.effective_user):
+        await message.reply_text("This command is restricted to bot admins. Send /whoami to see why.")
+        return
+    if not context.args:
+        await message.reply_text("Usage: /analyze SOL (or SOLUSDT)")
+        return
+    lock = _agent_lock_for_loop()
+    if lock.locked():
+        await message.reply_text("The agent is busy with another run. Try again in a minute.")
+        return
+    waiting = await message.reply_text(f"Running the agent on {context.args[0].upper()}, this takes a moment...")
+    async with lock:
+        try:
+            signal = await asyncio.to_thread(_run_agent, context.args[0])
+            rows = await asyncio.to_thread(_save_and_mirror, [signal])
+        except Exception as exc:
+            logger.exception("Agent run failed")
+            await waiting.edit_text(f"The agent could not run: {str(exc)[:300]}")
+            return
+    await waiting.edit_text(agent_store.format_text(rows[0]))
+
+
+async def agent_scan_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Every few minutes: run the agent on the watchlist and save each new real signal."""
+    lock = _agent_lock_for_loop()
+    if lock.locked():
+        return
+    async with lock:
+        fresh = []
+        for symbol in AGENT_SYMBOLS:
+            try:
+                signal = await asyncio.to_thread(_run_agent, symbol)
+            except Exception:
+                logger.exception("Agent scan failed for %s", symbol)
+                continue
+            if signal["alternative"] or await asyncio.to_thread(agent_store.is_duplicate, signal):
+                continue
+            fresh.append(signal)
+        if not fresh:
+            return
+        try:
+            rows = await asyncio.to_thread(_save_and_mirror, fresh)
+        except Exception:
+            logger.exception("Could not save agent signals")
+            return
+    if AGENT_CHAT_ID:
+        for row in rows:
+            try:
+                await context.bot.send_message(AGENT_CHAT_ID, agent_store.format_text(row))
+            except TelegramError:
+                logger.exception("Could not post agent signal to %s", AGENT_CHAT_ID)
+
+
+async def publish_signal(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, kind: str
+) -> None:
+    message = update.effective_message
+    user = update.effective_user
+    if message is None or user is None:
+        return
+    if not is_admin(user):
+        await message.reply_text("This command is restricted to bot admins.")
+        return
+
+    command_text = message.text or ""
+    _, _, content = command_text.partition(" ")
+    content = content.strip()
+    if not content:
+        await message.reply_text(f"Usage: /publish_{kind} <signal text>")
+        return
+    if len(content) > 4000:
+        await message.reply_text("Signal text must be 4000 characters or fewer.")
+        return
+
+    try:
+        save_signal(kind, content)
+    except (OSError, sqlite3.Error):
+        logger.exception("Failed to save %s signal", kind)
+        await message.reply_text("The signal could not be saved. Check the bot logs.")
+        return
+    await message.reply_text(f"Latest {kind} signal saved.")
+
+
+async def publish_free(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await publish_signal(update, context, "free")
+
+
+async def publish_premium(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await publish_signal(update, context, "premium")
+
+
+def main() -> None:
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    if not token:
+        raise SystemExit("Set TELEGRAM_BOT_TOKEN before starting the bot.")
+    if not (SUPER_ADMIN_USERNAMES or SUPER_ADMIN_IDS or ADMIN_USER_IDS):
+        logger.warning("Neither SUPER_ADMIN_USER_NAME nor ADMIN_USER_IDS is set: nobody can use the admin tools.")
+    else:
+        logger.info("Admin setup: %d username(s), %d id(s)", len(SUPER_ADMIN_USERNAMES),
+                    len(SUPER_ADMIN_IDS | ADMIN_USER_IDS))
+    logger.info("Bot version %s starting", BOT_VERSION)
+    init_db()
+    agent_store.init_table()
+    application = Application.builder().token(token).build()
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("help", help_command))
+    application.add_handler(CommandHandler("btc", btc_command))
+    application.add_handler(CommandHandler("ai", btc_command))
+    application.add_handler(CommandHandler("whoami", whoami_command))
+    application.add_handler(CommandHandler("agent", agent_command))
+    application.add_handler(CommandHandler("analyze", analyze_command))
+    application.add_handler(CommandHandler("admin", admin_command))
+    application.add_handler(CommandHandler("cancel", cancel_command))
+    application.add_handler(CommandHandler("publish_free", publish_free))
+    application.add_handler(CommandHandler("publish_premium", publish_premium))
+    application.add_handler(CallbackQueryHandler(handle_button))
+    application.add_handler(MessageHandler(filters.Document.ALL, admin_document))
+    application.add_handler(MessageHandler((filters.PHOTO | filters.TEXT) & ~filters.COMMAND, admin_message))
+    if AGENT_AUTOSCAN and AGENT_SYMBOLS:
+        if application.job_queue is not None:
+            application.job_queue.run_repeating(agent_scan_job, interval=AGENT_SCAN_MINUTES * 60, first=60, name="agent-scan")
+        else:
+            logger.warning("Install python-telegram-bot[job-queue] to enable the automatic agent scan.")
+    application.run_polling(allowed_updates=Update.ALL_TYPES)
+
+
+if __name__ == "__main__":
+    main()

@@ -133,7 +133,7 @@ function openSignal(post) {
   if (post.entry && post.entry !== price) add('Entry', post.entry);
   add('Probability', withPercent(post.probability));
   add('Liquidation zone', post.zone);
-  add('Liquidation dominance', post.strength);
+  add(post.strengthLabel || 'Liquidation dominance', post.strength);
   add('Stop loss', post.sl, distance(price, post.sl));
   add('TP1', post.tp1, distance(price, post.tp1));
   add('TP2', post.tp2, distance(price, post.tp2));
@@ -175,7 +175,7 @@ function renderSignal(post, onDelete) {
 
   const levels = el('dl', 'levels');
   [['Price', post.price || post.entry], ['Probability', withPercent(post.probability)],
-   ['Liq. zone', post.zone], ['Dominance', post.strength], ['Stop loss', post.sl], ['TP1', post.tp1], ['TP2', post.tp2], ['TP3', post.tp3]].forEach(([label, value]) => {
+   ['Liq. zone', post.zone], [post.strengthLabel || 'Dominance', post.strength], ['Stop loss', post.sl], ['TP1', post.tp1], ['TP2', post.tp2], ['TP3', post.tp3]].forEach(([label, value]) => {
     if (!value) return;
     const box = el('div');
     box.append(el('dt', null, label), el('dd', null, value));
