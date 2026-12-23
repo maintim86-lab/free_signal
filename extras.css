@@ -135,3 +135,6 @@ html { scroll-behavior: smooth; }
 .liq-feed li:first-child { border-top: 0; }
 .liq-ev.long { color: #ff5d6c; }
 .liq-ev.short { color: var(--fs-green); }
+
+.agent { margin-top: 40px; }
+.agent .link-btn { display: block; margin: 14px auto 0; }
