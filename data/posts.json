@@ -38,25 +38,6 @@
     "created": 1797483726
   },
   {
-    "id": 1797483362727,
-    "kind": "signal",
-    "index": "13",
-    "title": "BTC SHORT",
-    "body": "Btc",
-    "coin": "BTC",
-    "logo": "data/img/logo-1797483362727.png",
-    "direction": "short",
-    "time": "7:51 am morning EAT",
-    "price": "45013.13",
-    "probability": "53",
-    "sl": "45463.26",
-    "tp1": "44563.00",
-    "tp2": "44112.87",
-    "tp3": "43662.74",
-    "image": null,
-    "created": 1797483362
-  },
-  {
     "id": 1797411695250,
     "kind": "signal",
     "index": "57",
