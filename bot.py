@@ -6,11 +6,14 @@ import io
 import json
 import logging
 import os
+import re
 import sqlite3
+import threading
+import time
 from pathlib import Path
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.error import TelegramError
+from telegram.error import Forbidden, RetryAfter, TelegramError
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -65,6 +68,20 @@ AGENT_SCAN_MINUTES = max(5, int(os.getenv("AGENT_SCAN_MINUTES", "15")))
 AGENT_AUTOSCAN = os.getenv("AGENT_AUTOSCAN", "1") != "0"
 AGENT_CHAT_ID = os.getenv("AGENT_CHAT_ID", "").strip()
 _agent_lock: asyncio.Lock | None = None
+WEB_ORIGINS = tuple(o.strip().rstrip("/") for o in os.getenv("SITE_ORIGIN", "*").split(",") if o.strip()) or ("*",)
+WEB_RUNS_PER_IP = int(os.getenv("WEB_RUNS_PER_IP_HOUR", "5"))
+WEB_RUNS_PER_HOUR = int(os.getenv("WEB_RUNS_PER_HOUR", "20"))
+WEB_CACHE_SECONDS = int(os.getenv("WEB_CACHE_MINUTES", "15")) * 60
+BROADCAST_WEAK = os.getenv("BROADCAST_WEAK", "") == "1"
+WEB_LOOP: asyncio.AbstractEventLoop | None = None
+WEB_BOT = None
+_web_runs: dict[str, list[float]] = {}
+_web_lock = threading.Lock()
+_run_lock = threading.Lock()
+
+
+class AgentBusy(RuntimeError):
+    pass
 POST_LABELS = {"blog": "Blog post", "update": "Update"}
 
 TEMPLATE_CSV = (
@@ -550,7 +567,27 @@ async def btc_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     await waiting.edit_text(text, reply_markup=home_keyboard())
 
 
+def _remember_chat(update: Update, resubscribe: bool = False) -> None:
+    """Private chats that talk to the bot receive the signals that website visitors generate."""
+    chat = update.effective_chat
+    if chat is None or chat.type != "private":
+        return
+    try:
+        agent_store.add_subscriber(chat.id, resubscribe=resubscribe)
+    except sqlite3.Error:
+        logger.exception("Could not save subscriber")
+
+
+async def stop_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    chat = update.effective_chat
+    if chat is None or update.effective_message is None:
+        return
+    await asyncio.to_thread(agent_store.set_active, chat.id, False)
+    await update.effective_message.reply_text("You will no longer get signal messages. Send /start to turn them back on.")
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    _remember_chat(update, resubscribe=True)
     if update.message:
         await update.message.reply_text(
             "Welcome to Free Signal. Choose an option below.",
@@ -564,6 +601,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             "Use the buttons to view signals, the blog and updates.\n"
             "/btc (or the AI signals button) shows the AI signals.\n"
             "/agent shows the latest AI agent signals; admins can run /analyze SOL.\n"
+            "/stop turns off signal messages, /start turns them back on.\n"
             "/whoami shows your Telegram id and admin status.\n"
             "Admins: tap ✍️ Admin or send /admin to upload signal and AI signal files, "
             "add or edit blogs and updates with images, or use /publish_free and /publish_premium <message>."
@@ -683,6 +721,7 @@ async def handle_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     if query is None:
         return
     await query.answer()
+    _remember_chat(update)
 
     if query.data == "admin" or query.data.startswith(("admin_", "del:", "post:", "edit:", "img:", "noimg:")):
         await handle_admin_button(update, context)
@@ -887,19 +926,110 @@ def _agent_lock_for_loop() -> asyncio.Lock:
     return _agent_lock
 
 
-def _run_agent(symbol: str) -> dict:
+def _run_agent(symbol: str, timeout: float | None = None) -> dict:
     # Imported here so the bot still runs if the machine-learning packages are not installed.
     try:
         from signal_agent import generate_signal
     except ImportError as exc:
         raise RuntimeError("The signal agent needs the packages in requirements.txt.") from exc
-    return generate_signal(symbol)
+    if not _run_lock.acquire(timeout=-1 if timeout is None else timeout):  # one agent run at a time
+        raise AgentBusy("The agent is busy with another run. Try again in a minute.")
+    try:
+        return generate_signal(symbol)
+    finally:
+        _run_lock.release()
 
 
 def _save_and_mirror(signals: list[dict]) -> list[dict]:
     rows = [agent_store.save_signal(sig) for sig in signals]
     agent_store.mirror_to_github([agent_store.to_post(row) for row in rows])
     return rows
+
+
+async def broadcast_signal(bot, text: str) -> int:
+    """Send a signal message to every active bot user. Blocked users are switched off."""
+    sent = 0
+    for chat_id in await asyncio.to_thread(agent_store.active_subscribers):
+        for attempt in range(2):
+            try:
+                await bot.send_message(chat_id, text)
+                sent += 1
+                break
+            except Forbidden:  # the user blocked the bot
+                await asyncio.to_thread(agent_store.set_active, chat_id, False)
+                break
+            except RetryAfter as exc:
+                await asyncio.sleep(exc.retry_after + 1)
+            except TelegramError:
+                logger.exception("Could not message %s", chat_id)
+                break
+        await asyncio.sleep(0.05)  # stay under Telegram's ~30 messages per second
+    logger.info("Signal sent to %d bot users", sent)
+    return sent
+
+
+def _schedule_broadcast(text: str) -> bool:
+    if WEB_LOOP is None or WEB_BOT is None:
+        return False
+
+    async def job() -> None:
+        try:
+            await broadcast_signal(WEB_BOT, text)
+        except Exception:
+            logger.exception("Broadcast failed")
+
+    asyncio.run_coroutine_threadsafe(job(), WEB_LOOP)
+    return True
+
+
+def _allow_web_run(ip: str, now: float) -> bool:
+    with _web_lock:
+        window = now - 3600
+        mine = [t for t in _web_runs.get(ip, []) if t > window]
+        everyone = sum(1 for times in _web_runs.values() for t in times if t > window)
+        allowed = len(mine) < WEB_RUNS_PER_IP and everyone < WEB_RUNS_PER_HOUR
+        if allowed:
+            mine.append(now)
+        _web_runs[ip] = mine
+        return allowed
+
+
+def web_generate(pair: str, ip: str) -> tuple[int, dict]:
+    """A visitor entered a pair on the website: run the agent, post the signal, message the bot users."""
+    symbol = agent_store.clean_pair(pair)
+    if not symbol:
+        return 400, {"error": "Enter a pair like BTC, SOL or ETHUSDT."}
+    now = time.time()
+    cached = agent_store.latest_for_symbol(symbol, WEB_CACHE_SECONDS)
+    if cached:  # the same pair was analysed in the last 15 minutes: show it, do not run or message again
+        return 200, {"ok": True, "cached": True, "age_seconds": int(now - cached["created"]), "post": agent_store.to_post(cached)}
+    if not _allow_web_run(ip, now):
+        return 429, {"error": "Too many requests. Please try again later."}
+    try:
+        signal = _run_agent(symbol, timeout=60)
+    except AgentBusy as exc:
+        return 503, {"error": str(exc)}
+    except Exception as exc:
+        logger.warning("Web agent run failed for %s: %s", symbol, exc)
+        return 422, {"error": str(exc)[:200] or "The agent could not run for that pair."}
+    weak = bool(signal["alternative"])
+    fresh = not weak and not agent_store.is_duplicate(signal)
+    row = agent_store.save_signal(signal)
+    post = agent_store.to_post(row)
+    mirrored = agent_store.mirror_to_github([post])
+    notified = 0
+    broadcast = False
+    if fresh or (weak and BROADCAST_WEAK):
+        notified = len(agent_store.active_subscribers())
+        broadcast = _schedule_broadcast(agent_store.format_text(row))
+    return 200, {"ok": True, "cached": False, "post": post, "posted": mirrored, "weak": weak,
+                 "broadcast": broadcast, "notified": notified}
+
+
+async def _post_init(application: Application) -> None:
+    global WEB_LOOP, WEB_BOT
+    WEB_LOOP = asyncio.get_running_loop()
+    WEB_BOT = application.bot
 
 
 async def agent_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1021,13 +1151,14 @@ def main() -> None:
     logger.info("Bot version %s starting", BOT_VERSION)
     init_db()
     agent_store.init_table()
-    application = Application.builder().token(token).build()
+    application = Application.builder().token(token).post_init(_post_init).build()
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("btc", btc_command))
     application.add_handler(CommandHandler("ai", btc_command))
     application.add_handler(CommandHandler("whoami", whoami_command))
     application.add_handler(CommandHandler("agent", agent_command))
+    application.add_handler(CommandHandler("stop", stop_command))
     application.add_handler(CommandHandler("analyze", analyze_command))
     application.add_handler(CommandHandler("admin", admin_command))
     application.add_handler(CommandHandler("cancel", cancel_command))
@@ -1036,6 +1167,11 @@ def main() -> None:
     application.add_handler(CallbackQueryHandler(handle_button))
     application.add_handler(MessageHandler(filters.Document.ALL, admin_document))
     application.add_handler(MessageHandler((filters.PHOTO | filters.TEXT) & ~filters.COMMAND, admin_message))
+    api_port = os.getenv("PORT") or os.getenv("AGENT_API_PORT")
+    if api_port and os.getenv("AGENT_API", "1") != "0":
+        import agent_api
+
+        agent_api.start(int(api_port), web_generate, WEB_ORIGINS)
     if AGENT_AUTOSCAN and AGENT_SYMBOLS:
         if application.job_queue is not None:
             application.job_queue.run_repeating(agent_scan_job, interval=AGENT_SCAN_MINUTES * 60, first=60, name="agent-scan")

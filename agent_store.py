@@ -9,6 +9,7 @@ import base64
 import json
 import logging
 import os
+import re
 import sqlite3
 import time
 from pathlib import Path
@@ -40,6 +41,13 @@ def init_table(db_path: Path = DATABASE_PATH) -> None:
                 source TEXT,
                 backtest TEXT,
                 created INTEGER NOT NULL
+            )"""
+        )
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS subscribers (
+                chat_id INTEGER PRIMARY KEY,
+                active INTEGER NOT NULL DEFAULT 1,
+                joined INTEGER NOT NULL
             )"""
         )
 
@@ -188,3 +196,41 @@ def mirror_to_github(posts: list[dict], max_items: int = 200) -> bool:
         except Exception:
             logger.exception("Could not update %s on GitHub", SIGNALS_PATH)
     return False
+
+
+# ---------------------------------------------------------------- web requests and subscribers
+def clean_pair(raw: str) -> str | None:
+    """"sol", "SOL-USDT", "eth/usdt" -> "SOLUSDT" ...; None if it does not look like a pair."""
+    clean = re.sub(r"[-_/\s]", "", str(raw or "").upper())
+    if not re.fullmatch(r"[A-Z0-9]{2,15}", clean) or clean.isdigit():
+        return None
+    return clean if clean.endswith("USDT") else clean + "USDT"
+
+
+def latest_for_symbol(symbol: str, max_age: int, db_path: Path = DATABASE_PATH, now: float | None = None) -> dict | None:
+    cutoff = int(now or time.time()) - max_age
+    with sqlite3.connect(db_path) as connection:
+        connection.row_factory = sqlite3.Row
+        record = connection.execute(
+            "SELECT * FROM agent_signals WHERE symbol = ? AND created >= ? ORDER BY id DESC LIMIT 1", (symbol, cutoff)
+        ).fetchone()
+    return _row(record) if record else None
+
+
+def add_subscriber(chat_id: int, resubscribe: bool = False, db_path: Path = DATABASE_PATH) -> None:
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            "INSERT OR IGNORE INTO subscribers (chat_id, active, joined) VALUES (?, 1, ?)", (chat_id, int(time.time()))
+        )
+        if resubscribe:
+            connection.execute("UPDATE subscribers SET active = 1 WHERE chat_id = ?", (chat_id,))
+
+
+def set_active(chat_id: int, active: bool, db_path: Path = DATABASE_PATH) -> None:
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("UPDATE subscribers SET active = ? WHERE chat_id = ?", (int(active), chat_id))
+
+
+def active_subscribers(db_path: Path = DATABASE_PATH) -> list[int]:
+    with sqlite3.connect(db_path) as connection:
+        return [row[0] for row in connection.execute("SELECT chat_id FROM subscribers WHERE active = 1 ORDER BY joined")]

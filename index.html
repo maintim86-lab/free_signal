@@ -9,6 +9,8 @@
       content="Free crypto trade signals, premium signals, and live BTC, ETH, SOL and altcoin prices."
     />
     <link rel="icon" href="logo-mark.png" />
+    <!-- Set content to your bot service URL, e.g. https://your-bot.up.railway.app -->
+    <meta name="agent-api" content="" />
     <title>Free Signals — Live Markets</title>
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="extras.css" />
@@ -17,6 +19,7 @@
     <script src="app.js" defer></script>
     <script src="liquidations.js" defer></script>
     <script src="agent.js" defer></script>
+    <script src="generator.js" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -43,6 +46,29 @@
           </div>
         </section>
 
+        <section class="generator" id="generator" aria-labelledby="gen-title">
+          <h2 id="gen-title">Generate an AI signal</h2>
+          <p class="gen-note">Enter a pair and the agent analyses its 15m chart. The result is posted below and sent to everyone on our Telegram bot.</p>
+          <form class="gen-form" id="gen-form" novalidate>
+            <input id="gen-pair" placeholder="BTC, SOL, ETHUSDT…" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Trading pair" />
+            <button class="btn" type="submit" id="gen-go">Generate</button>
+          </form>
+          <div class="gen-chips" aria-label="Popular pairs">
+            <button type="button" data-pair="BTC">BTC</button><button type="button" data-pair="ETH">ETH</button><button type="button" data-pair="SOL">SOL</button><button type="button" data-pair="BNB">BNB</button><button type="button" data-pair="XRP">XRP</button>
+          </div>
+          <p class="form-msg" id="gen-msg" role="status"></p>
+          <div id="gen-result"></div>
+        </section>
+
+        <section class="agent" id="agent-section" aria-labelledby="agent-title" hidden>
+          <div class="section-heading">
+            <div><h2 id="agent-title">AI agent signals</h2><p>Generated automatically on the 15m chart · every signal is saved</p></div>
+          </div>
+          <div class="feed" id="agent-list" aria-live="polite"></div>
+          <button class="link-btn" type="button" id="agent-more" hidden>Show more</button>
+          <p class="pay-note">The agent is a machine-learning model. Confidence is its class probability, not a win rate. Not financial advice.</p>
+        </section>
+
         <section class="feed-section" aria-labelledby="feed-title">
           <div class="section-heading">
             <div><h2 id="feed-title">Signals &amp; blog</h2><p>Latest posts from the Free Signal team</p></div>
@@ -57,15 +83,6 @@
         </section>
 
         
-
-        <section class="agent" id="agent-section" aria-labelledby="agent-title" hidden>
-          <div class="section-heading">
-            <div><h2 id="agent-title">AI agent signals</h2><p>Generated automatically on the 15m chart · every signal is saved</p></div>
-          </div>
-          <div class="feed" id="agent-list" aria-live="polite"></div>
-          <button class="link-btn" type="button" id="agent-more" hidden>Show more</button>
-          <p class="pay-note">The agent is a machine-learning model. Confidence is its class probability, not a win rate. Not financial advice.</p>
-        </section>
 
         <section class="liq" aria-labelledby="liq-title">
           <div class="section-heading">

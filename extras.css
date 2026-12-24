@@ -138,3 +138,14 @@ html { scroll-behavior: smooth; }
 
 .agent { margin-top: 40px; }
 .agent .link-btn { display: block; margin: 14px auto 0; }
+.generator { margin-top: 28px; background: linear-gradient(135deg, #12302c, var(--fs-surface)); border: 1px solid var(--fs-green); border-radius: 16px; padding: 22px; box-shadow: 0 0 24px rgba(20, 229, 122, .12); }
+.generator h2 { margin: 0 0 6px; }
+.gen-note { color: var(--fs-muted); font-size: .9rem; margin: 0; }
+.gen-form { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.gen-form input { flex: 1 1 180px; min-width: 0; padding: 12px 14px; background: var(--fs-bg); border: 1px solid var(--fs-border); border-radius: 10px; color: #e6edf3; font: inherit; text-transform: uppercase; }
+.gen-form input:focus { outline: 2px solid var(--fs-green); outline-offset: 1px; }
+.gen-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.gen-chips button { background: var(--fs-surface); border: 1px solid var(--fs-border); color: var(--fs-muted); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: .8rem; cursor: pointer; }
+.gen-chips button:hover { border-color: var(--fs-green); color: #e6edf3; }
+#gen-result { margin-top: 14px; }
+.btn:disabled { opacity: .6; cursor: wait; }
