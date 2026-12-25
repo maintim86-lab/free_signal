@@ -476,6 +476,7 @@ def home_keyboard() -> InlineKeyboardMarkup:
 def admin_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
+            [InlineKeyboardButton("🤖 Run the agent", callback_data="admin_agent")],
             [
                 InlineKeyboardButton("New blog post", callback_data="admin_blog"),
                 InlineKeyboardButton("New update", callback_data="admin_update"),
@@ -601,7 +602,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await update.message.reply_text(
             "Use the buttons to view signals, the blog and updates.\n"
             "/btc (or the AI signals button) shows the AI signals.\n"
-            "/agent shows the latest AI agent signals; admins can run /analyze SOL.\n"
+            "/agent shows the latest AI agent signals; admins can use ✍️ Admin → Run the agent (or /analyze SOL).\n"
             "/stop turns off signal messages, /start turns them back on.\n"
             "/whoami shows your Telegram id and admin status.\n"
             "Admins: tap ✍️ Admin or send /admin to upload signal and AI signal files, "
@@ -683,6 +684,36 @@ async def handle_admin_button(update: Update, context: ContextTypes.DEFAULT_TYPE
             "Uploaded AI signals cleared. The AI signals button now uses the live agent again.",
             reply_markup=admin_keyboard(),
         )
+    elif data == "admin_agent":
+        state["awaiting"] = "agent"
+        await query.edit_message_text(
+            "Run the signal agent.\n\nSend a symbol, for example BTC, SOL or ETHUSDT. I will show the progress, "
+            "then the signal, and ask whether to post it to the dashboard.\n/cancel to stop."
+        )
+    elif data.startswith(("apd:", "apa:", "apx:")):
+        action, _, token = data.partition(":")
+        pending = _pending_signals.pop(token, None)
+        if pending is None:
+            await query.edit_message_text(
+                "That signal is no longer available (already posted, discarded or expired).", reply_markup=_after_agent_keyboard()
+            )
+        elif action == "apx":
+            await query.edit_message_text("Discarded. Nothing was posted.", reply_markup=_after_agent_keyboard())
+        else:
+            await query.edit_message_text("Posting...")
+            try:
+                row = await asyncio.to_thread(agent_store.save_signal, pending["signal"])
+                mirrored = await asyncio.to_thread(agent_store.mirror_to_github, [agent_store.to_post(row)])
+            except Exception:
+                logger.exception("Could not post the agent signal")
+                await query.edit_message_text("The signal could not be saved. Check the bot logs.", reply_markup=_after_agent_keyboard())
+                return
+            lines = ["Posted to the dashboard." if mirrored else
+                     "Saved in the bot, but the website file could not be updated. Check GITHUB_TOKEN and GITHUB_REPO in the bot's variables."]
+            if action == "apa":
+                sent = await broadcast_signal(context.bot, agent_store.format_text(row))
+                lines.append(f"Sent to {sent} bot user{'' if sent == 1 else 's'}.")
+            await query.edit_message_text("\n".join(lines), reply_markup=_after_agent_keyboard())
     elif data == "admin_posts" or data.startswith("del:"):
         if data.startswith("del:"):
             try:
@@ -724,7 +755,7 @@ async def handle_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     await query.answer()
     _remember_chat(update)
 
-    if query.data == "admin" or query.data.startswith(("admin_", "del:", "post:", "edit:", "img:", "noimg:")):
+    if query.data == "admin" or query.data.startswith(("admin_", "del:", "post:", "edit:", "img:", "noimg:", "apd:", "apa:", "apx:")):
         await handle_admin_button(update, context)
         return
 
@@ -826,6 +857,13 @@ async def admin_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         await message.reply_text("Tap ✍️ Admin or send /admin to choose an action.")
         return
     text = (message.caption or message.text or "").strip()
+
+    if awaiting == "agent":
+        if not text:
+            await message.reply_text("Send a symbol like BTC, SOL or ETHUSDT, or /cancel.")
+            return
+        await start_agent_run(message, context, text)
+        return
 
     if awaiting.startswith("img:"):
         if not message.photo:
@@ -1170,8 +1208,84 @@ async def agent_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     )
 
 
+PENDING_TTL = 60 * 60
+_pending_signals: dict[str, dict] = {}  # token -> {"signal", "time"}: generated, waiting for the admin's decision
+
+
+def _agent_choice_keyboard(token: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("Post to dashboard", callback_data=f"apd:{token}")],
+        [InlineKeyboardButton("Post + message bot users", callback_data=f"apa:{token}")],
+        [InlineKeyboardButton("Discard", callback_data=f"apx:{token}")],
+    ])
+
+
+def _after_agent_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton("Run another", callback_data="admin_agent")],
+        [InlineKeyboardButton("Admin panel", callback_data="admin")],
+    ])
+
+
+async def _edit_quietly(message, text: str, **kwargs) -> None:
+    try:
+        await message.edit_text(text, **kwargs)
+    except TelegramError:  # "message is not modified", flood limits...
+        logger.debug("Could not edit message", exc_info=True)
+
+
+async def start_agent_run(message, context: ContextTypes.DEFAULT_TYPE, raw_symbol: str) -> None:
+    """Admin: run the agent on a symbol, show live progress, show the signal, then ask whether to post it."""
+    symbol = agent_store.clean_pair(raw_symbol)
+    if not symbol:
+        await message.reply_text("Enter a pair like BTC, SOL or ETHUSDT.")
+        return
+    lock = _agent_lock_for_loop()
+    if lock.locked():
+        await message.reply_text("The agent is busy with another run. Try again in a minute.")
+        return
+    context.user_data.pop("awaiting", None)
+    status = await message.reply_text(f"Running the agent on {symbol}\nStep 0 of 6: starting...")
+    loop = asyncio.get_running_loop()
+    edits = asyncio.Lock()  # progress edits and the final result are applied one at a time, in order
+    state = {"done": False, "last": 0.0}
+
+    async def show(text: str) -> None:
+        async with edits:
+            if not state["done"]:
+                await _edit_quietly(status, text)
+
+    def progress(step: int, total: int, text: str) -> None:  # called from the worker thread
+        now = time.monotonic()
+        if now - state["last"] < 0.8:  # Telegram limits how fast one message can be edited
+            return
+        state["last"] = now
+        asyncio.run_coroutine_threadsafe(show(f"Running the agent on {symbol}\nStep {step} of {total}: {text}..."), loop)
+
+    async with lock:
+        try:
+            signal = await asyncio.to_thread(_run_agent, symbol, None, progress)
+        except Exception as exc:
+            logger.exception("Agent run failed")
+            async with edits:
+                state["done"] = True
+                await _edit_quietly(status, f"The agent could not run: {str(exc)[:300]}", reply_markup=_after_agent_keyboard())
+            return
+    async with edits:
+        state["done"] = True
+        now = time.time()
+        for key in [k for k, v in _pending_signals.items() if now - v["time"] > PENDING_TTL]:
+            del _pending_signals[key]
+        token = secrets.token_urlsafe(6)
+        _pending_signals[token] = {"signal": signal, "time": now}
+        await _edit_quietly(
+            status, agent_store.format_text(signal) + "\n\nPost this signal to the dashboard?",
+            reply_markup=_agent_choice_keyboard(token),
+        )
+
+
 async def analyze_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Admin: run the agent now on any Binance perpetual symbol, save the signal and show it."""
+    """Admin shortcut: /analyze SOL does the same as Run the agent in the admin panel."""
     message = update.effective_message
     if message is None:
         return
@@ -1181,20 +1295,7 @@ async def analyze_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     if not context.args:
         await message.reply_text("Usage: /analyze SOL (or SOLUSDT)")
         return
-    lock = _agent_lock_for_loop()
-    if lock.locked():
-        await message.reply_text("The agent is busy with another run. Try again in a minute.")
-        return
-    waiting = await message.reply_text(f"Running the agent on {context.args[0].upper()}, this takes a moment...")
-    async with lock:
-        try:
-            signal = await asyncio.to_thread(_run_agent, context.args[0])
-            rows = await asyncio.to_thread(_save_and_mirror, [signal])
-        except Exception as exc:
-            logger.exception("Agent run failed")
-            await waiting.edit_text(f"The agent could not run: {str(exc)[:300]}")
-            return
-    await waiting.edit_text(agent_store.format_text(rows[0]))
+    await start_agent_run(message, context, context.args[0])
 
 
 async def agent_scan_job(context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1278,7 +1379,7 @@ def main() -> None:
     logger.info("Bot version %s starting", BOT_VERSION)
     init_db()
     agent_store.init_table()
-    application = Application.builder().token(token).post_init(_post_init).build()
+    application = Application.builder().token(token).post_init(_post_init).concurrent_updates(True).build()
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("btc", btc_command))
