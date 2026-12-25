@@ -17,6 +17,56 @@
     return { symbol: o.s.slice(0, -4), side: o.S === 'SELL' ? 'long' : 'short', price, usd };
   }
 
+  // Binance sends forceOrder (liquidations) and miniTicker (prices) on one combined stream.
+  function parseBinanceMessage(message) {
+    const payload = message.data !== undefined ? message.data : message;
+    const stream = String(message.stream || '');
+    const orders = [];
+    const prices = [];
+    if (stream.includes('forceOrder') || (payload && payload.e === 'forceOrder')) {
+      (Array.isArray(payload) ? payload : [payload]).forEach((item) => {
+        const order = parseForceOrder(item);
+        if (order) orders.push(order);
+      });
+    } else if (Array.isArray(payload)) {
+      payload.forEach((tick) => {
+        if (tick && typeof tick.s === 'string' && tick.s.endsWith('USDT')) prices.push([tick.s.slice(0, -4), Number(tick.c)]);
+      });
+    }
+    return { orders, prices };
+  }
+
+  // Bybit: allLiquidation.<SYMBOL> where side "Buy" means a LONG position was liquidated; tickers.<SYMBOL> for prices.
+  function parseBybitMessage(message) {
+    const topic = String(message.topic || '');
+    const orders = [];
+    const prices = [];
+    if (topic.startsWith('allLiquidation.')) {
+      (Array.isArray(message.data) ? message.data : [message.data]).forEach((row) => {
+        const price = Number(row && row.p);
+        const size = Number(row && row.v);
+        if (!(price > 0 && size > 0) || !String(row.s).endsWith('USDT')) return;
+        orders.push({ symbol: row.s.slice(0, -4), side: String(row.S).toLowerCase() === 'buy' ? 'long' : 'short', price, usd: price * size });
+      });
+    } else if (topic.startsWith('tickers.') && message.data && message.data.symbol) {
+      const price = Number(message.data.lastPrice);
+      if (price > 0) prices.push([String(message.data.symbol).slice(0, -4), price]);
+    }
+    return { orders, prices };
+  }
+
+  const BYBIT_COINS = ['BTC', 'ETH', 'SOL', 'XRP', 'DOGE', 'BNB', 'ADA', 'AVAX', 'LINK', 'LTC', 'DOT', 'TRX'];
+  const bybitTopics = BYBIT_COINS.flatMap((coin) => [`allLiquidation.${coin}USDT`, `tickers.${coin}USDT`]);
+  const FEEDS = [
+    { name: 'Binance', url: 'wss://fstream.binance.com/stream?streams=!forceOrder@arr/!miniTicker@arr', parse: parseBinanceMessage },
+    // Binance is moving USDS-M futures sockets to path-based endpoints, so the new address is tried as well.
+    { name: 'Binance', url: 'wss://fstream.binance.com/market/stream?streams=!forceOrder@arr/!miniTicker@arr', parse: parseBinanceMessage },
+    {
+      name: 'Bybit', url: 'wss://stream.bybit.com/v5/public/linear', parse: parseBybitMessage, ping: { op: 'ping' },
+      subscribe: () => Array.from({ length: Math.ceil(bybitTopics.length / 10) }, (_, i) => ({ op: 'subscribe', args: bybitTopics.slice(i * 10, i * 10 + 10) })),
+    },
+  ];
+
   function createLiqEngine(options = {}) {
     const cfg = {
       windowMs: 15 * 60 * 1000, minUsd: 75000, minEvents: 3, dominance: 0.65, keepDominance: 0.55, maxSignals: 6, ...options,
@@ -41,6 +91,15 @@
         if (list.length > 500) list.shift();
       },
       setPrice(symbol, price) { if (price > 0) prices.set(symbol, price); },
+      priceOf(symbol) { return prices.get(symbol) || 0; },
+      stats(symbol, now = Date.now()) {
+        prune(now);
+        const list = events.get(symbol) || [];
+        let long = 0;
+        let short = 0;
+        list.forEach((e) => { if (e.side === 'long') long += e.usd; else short += e.usd; });
+        return { long, short, count: list.length };
+      },
       totals(now = Date.now()) {
         prune(now);
         let long = 0;
@@ -97,7 +156,7 @@
       ? `${usdFormat.format(s.domUsd)} of long positions were liquidated in the last 15 minutes (${pct}% of all liquidations on ${s.symbol}), clustered around ${formatPrice(s.cluster)}. Heavy forced selling can mark a capitulation low, so this is a buy zone. The stop sits just below the lowest liquidation (${formatPrice(s.zoneLow)}).`
       : `${usdFormat.format(s.domUsd)} of short positions were liquidated in the last 15 minutes (${pct}% of all liquidations on ${s.symbol}), clustered around ${formatPrice(s.cluster)}. Heavy forced buying can mark a local top, so this is a sell zone. The stop sits just above the highest liquidation (${formatPrice(s.zoneHigh)}).`;
     return {
-      id: `auto-${s.symbol}`, kind: 'signal', auto: true, label: 'Auto', title: `${s.symbol} ${buy ? 'LONG' : 'SHORT'}`,
+      id: `auto-${s.symbol}-${Math.floor(s.since / 1000)}`, kind: 'signal', auto: true, label: 'Auto', title: `${s.symbol} ${buy ? 'LONG' : 'SHORT'}`,
       coin: s.symbol.replace(/^1000+/, ''), direction: s.direction, time: `Since ${clock}`,
       price: formatPrice(s.entry), sl: formatPrice(s.stop), tp1: formatPrice(s.tp[0]), tp2: formatPrice(s.tp[1]), tp3: formatPrice(s.tp[2]),
       zone: `${formatPrice(s.zoneLow)} – ${formatPrice(s.zoneHigh)}`, strength: `${pct}% · ${usdFormat.format(s.domUsd)}`,
@@ -110,31 +169,59 @@
   const section = document.querySelector('.liq');
   if (!section) return;
   const $ = (selector) => section.querySelector(selector);
+  const RETRY_MS = 1500;
+  const SILENT_MS = 15000;
   const engine = createLiqEngine();
   const recent = [];
+  let socket = null;
+  let pingTimer = 0;
+  let reconnectTimer = 0;
+  let feedIndex = 0;
+  let failures = 0;
   let connected = false;
-  let everOpened = false;
-  let retry = 0;
+  let everReceived = false;
+  let activeFeed = null;
+  let lastMessageAt = 0;
+  let btcLast = null;
   let signalsKey = '';
   let feedKey = '';
   const clock = (time = Date.now()) => new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const setStatus = (text) => { $('#liq-updated').textContent = text; };
+  const share = (long, short) => { const all = long + short; return all ? (long / all) * 100 : 50; };
+
+  function emptyMessage() {
+    if (everReceived) return 'No strong liquidation cluster right now. Signals appear here automatically when one forms.';
+    return failures >= 3
+      ? `Could not reach a liquidation feed from your network (tried ${[...new Set(FEEDS.map((f) => f.name))].join(' and ')}). Still retrying…`
+      : 'Connecting to the liquidation feed…';
+  }
 
   function render() {
     const now = Date.now();
     const posts = engine.evaluate(now).map(signalToPost);
-    const key = JSON.stringify(posts.map((p) => [p.id, p.zone, p.sl, p.strength]));
+    const empty = emptyMessage();
+    const key = JSON.stringify([posts.map((p) => [p.id, p.zone, p.sl, p.strength]), posts.length ? '' : empty]);
     if (key !== signalsKey) {
       signalsKey = key;
-      $('#liq-signals').replaceChildren(...(posts.length
-        ? posts.map((post) => renderSignal(post))
-        : [el('p', 'muted', 'No strong liquidation cluster right now. Signals appear here automatically when one forms.')]));
+      $('#liq-signals').replaceChildren(...(posts.length ? posts.map((post) => renderSignal(post)) : [el('p', 'muted', empty)]));
     }
+
     const totals = engine.totals(now);
-    const all = totals.long + totals.short;
     $('#liq-long').textContent = `Longs liquidated ${usdFormat.format(totals.long)}`;
     $('#liq-short').textContent = `Shorts liquidated ${usdFormat.format(totals.short)}`;
-    $('#liq-long-bar').style.width = `${all ? (totals.long / all) * 100 : 50}%`;
-    $('#liq-short-bar').style.width = `${all ? (totals.short / all) * 100 : 50}%`;
+    $('#liq-long-bar').style.width = `${share(totals.long, totals.short)}%`;
+    $('#liq-short-bar').style.width = `${100 - share(totals.long, totals.short)}%`;
+
+    const btc = engine.stats('BTC', now);
+    const btcPrice = engine.priceOf('BTC');
+    $('#liq-btc-price').textContent = btcPrice ? `$${btcPrice.toLocaleString('en-US', { maximumFractionDigits: 1 })}` : '--';
+    $('#liq-btc-long').textContent = `Longs liquidated ${usdFormat.format(btc.long)}`;
+    $('#liq-btc-short').textContent = `Shorts liquidated ${usdFormat.format(btc.short)}`;
+    $('#liq-btc-long-bar').style.width = `${share(btc.long, btc.short)}%`;
+    $('#liq-btc-short-bar').style.width = `${100 - share(btc.long, btc.short)}%`;
+    $('#liq-btc-last').textContent = btcLast
+      ? `Last BTC liquidation: ${btcLast.side === 'long' ? '🔴 long' : '🟢 short'} ${usdFormat.format(btcLast.usd)} @ ${formatPrice(btcLast.price)} · ${clock(btcLast.t)}`
+      : connected ? 'No BTC liquidations yet. They appear here as they happen.' : 'Waiting for BTC liquidations…';
 
     const latest = recent.length ? recent[0].t : 0;
     if (String(latest) !== feedKey) {
@@ -149,39 +236,56 @@
         return row;
       }) : [el('li', 'muted', 'Waiting for the next liquidation…')]));
     }
-    if (connected) $('#liq-updated').textContent = `Live · ${clock(now)}`;
-  }
 
-  function onMessage(event) {
-    let message;
-    try { message = JSON.parse(event.data); } catch (error) { return; }
-    const payload = message.data !== undefined ? message.data : message;
-    const stream = String(message.stream || '');
-    if (stream.includes('forceOrder') || (payload && payload.e === 'forceOrder')) {
-      (Array.isArray(payload) ? payload : [payload]).forEach((item) => {
-        const order = parseForceOrder(item);
-        if (!order) return;
-        const t = Date.now();
-        engine.addEvent(order.symbol, order.side, order.price, order.usd, t);
-        engine.setPrice(order.symbol, order.price);
-        if (order.usd >= 10000) { recent.unshift({ ...order, t }); recent.length = Math.min(recent.length, 30); }
-      });
-    } else if (Array.isArray(payload)) {
-      payload.forEach((tick) => {
-        if (tick && typeof tick.s === 'string' && tick.s.endsWith('USDT')) engine.setPrice(tick.s.slice(0, -4), Number(tick.c));
-      });
+    if (connected) {
+      setStatus(`Live · ${activeFeed.name} · ${clock(now)}`);
+      if (now - lastMessageAt > 30000 && socket) socket.close(); // the feed went quiet: reconnect
     }
   }
 
+  function retryLater(wasLive) {
+    if (reconnectTimer) return;
+    const rounds = Math.max(0, failures - FEEDS.length); // try every feed quickly once, then back off
+    const delay = wasLive || failures <= FEEDS.length ? RETRY_MS : Math.min(30000, RETRY_MS * 2 ** rounds);
+    reconnectTimer = setTimeout(() => { reconnectTimer = 0; connect(); }, delay);
+  }
+
   function connect() {
-    const socket = new WebSocket('wss://fstream.binance.com/stream?streams=!forceOrder@arr/!miniTicker@arr');
-    socket.addEventListener('open', () => { connected = true; everOpened = true; retry = 0; });
-    socket.addEventListener('message', onMessage);
-    socket.addEventListener('close', () => {
+    const feed = FEEDS[feedIndex % FEEDS.length];
+    setStatus(`Connecting to ${feed.name}…`);
+    let gotData = false;
+    let ws;
+    try { ws = new WebSocket(feed.url); } catch (error) { failures++; feedIndex++; retryLater(false); return; }
+    socket = ws;
+    const watchdog = setTimeout(() => { if (!gotData) ws.close(); }, SILENT_MS); // connected but silent: try the next feed
+    ws.addEventListener('open', () => {
+      if (feed.subscribe) feed.subscribe().forEach((payload) => ws.send(JSON.stringify(payload)));
+      if (feed.ping) pingTimer = setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify(feed.ping)); }, 20000);
+    });
+    ws.addEventListener('message', (event) => {
+      let message;
+      try { message = JSON.parse(event.data); } catch (error) { return; }
+      const { orders, prices } = feed.parse(message);
+      if (!orders.length && !prices.length) return;
+      if (!gotData) { gotData = true; everReceived = true; failures = 0; connected = true; activeFeed = feed; }
+      lastMessageAt = Date.now();
+      prices.forEach(([symbol, price]) => engine.setPrice(symbol, price));
+      orders.forEach((order) => {
+        const t = Date.now();
+        engine.addEvent(order.symbol, order.side, order.price, order.usd, t);
+        if (!engine.priceOf(order.symbol)) engine.setPrice(order.symbol, order.price); // tickers give the market price
+        if (order.symbol === 'BTC') btcLast = { ...order, t };
+        if (order.usd >= 10000) { recent.unshift({ ...order, t }); recent.length = Math.min(recent.length, 30); }
+      });
+    });
+    ws.addEventListener('close', () => {
+      clearTimeout(watchdog);
+      clearInterval(pingTimer);
       connected = false;
-      if (!everOpened && retry >= 3) { section.hidden = true; return; } // Binance futures not reachable from here
-      $('#liq-updated').textContent = 'Reconnecting…';
-      setTimeout(connect, Math.min(30000, 1000 * 2 ** retry++));
+      socket = null;
+      if (!gotData) { failures++; feedIndex++; }
+      if (failures > 0) setStatus(failures >= 3 ? 'No connection · retrying…' : 'Reconnecting…');
+      retryLater(gotData);
     });
   }
 

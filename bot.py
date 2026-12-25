@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import sqlite3
 import threading
 import time
@@ -926,7 +927,7 @@ def _agent_lock_for_loop() -> asyncio.Lock:
     return _agent_lock
 
 
-def _run_agent(symbol: str, timeout: float | None = None) -> dict:
+def _run_agent(symbol: str, timeout: float | None = None, progress=None) -> dict:
     # Imported here so the bot still runs if the machine-learning packages are not installed.
     try:
         from signal_agent import generate_signal
@@ -935,7 +936,7 @@ def _run_agent(symbol: str, timeout: float | None = None) -> dict:
     if not _run_lock.acquire(timeout=-1 if timeout is None else timeout):  # one agent run at a time
         raise AgentBusy("The agent is busy with another run. Try again in a minute.")
     try:
-        return generate_signal(symbol)
+        return generate_signal(symbol, progress=progress)
     finally:
         _run_lock.release()
 
@@ -994,36 +995,162 @@ def _allow_web_run(ip: str, now: float) -> bool:
         return allowed
 
 
-def web_generate(pair: str, ip: str) -> tuple[int, dict]:
-    """A visitor entered a pair on the website: run the agent, post the signal, message the bot users."""
+# ---- website requests: generate (with progress) -> the visitor confirms -> publish
+WEB_JOB_TTL = 30 * 60
+WEB_MAX_QUEUE = 3
+VOTE_LIMIT_PER_IP = int(os.getenv("VOTES_PER_IP_HOUR", "120"))
+_jobs: dict[str, dict] = {}
+_jobs_lock = threading.Lock()
+_web_cache: dict[str, tuple[float, dict]] = {}  # symbol -> (time, signal) generated but not necessarily posted
+_vote_runs: dict[str, list[float]] = {}
+_VOTE_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
+_VOTER_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+
+
+def _job_update(job_id: str, **fields) -> None:
+    with _jobs_lock:
+        if job_id in _jobs:
+            _jobs[job_id].update(fields)
+
+
+def _new_job(symbol: str, now: float) -> str:
+    job_id = secrets.token_urlsafe(8)
+    _jobs[job_id] = {"symbol": symbol, "status": "queued", "step": 0, "total": 6, "message": "Waiting for another run to finish...",
+                     "created": now, "signal": None, "post": None, "weak": False, "posted": False, "result": None, "error": None}
+    return job_id
+
+
+def _finish_job(job_id: str, symbol: str, signal: dict, cache: bool = True) -> None:
+    row = {**signal, "created": signal["generated_at"]}
+    if cache:
+        _web_cache[symbol] = (time.time(), signal)
+    _job_update(job_id, status="done", step=6, message="Done", signal=signal,
+                post=agent_store.to_post(row), weak=bool(signal["alternative"]))
+
+
+def _run_job(job_id: str, symbol: str) -> None:
+    def progress(step: int, total: int, message: str) -> None:
+        _job_update(job_id, status="running", step=step, total=total, message=message)
+
+    try:
+        signal = _run_agent(symbol, timeout=180, progress=progress)
+    except AgentBusy as exc:
+        _job_update(job_id, status="error", error=str(exc))
+        return
+    except Exception as exc:
+        logger.warning("Web agent run failed for %s: %s", symbol, exc)
+        _job_update(job_id, status="error", error=(str(exc)[:300] or "The agent could not run for that pair."))
+        return
+    _finish_job(job_id, symbol, signal)
+
+
+def _allow_web_run(ip: str, now: float) -> bool:
+    with _web_lock:
+        window = now - 3600
+        mine = [t for t in _web_runs.get(ip, []) if t > window]
+        everyone = sum(1 for times in _web_runs.values() for t in times if t > window)
+        allowed = len(mine) < WEB_RUNS_PER_IP and everyone < WEB_RUNS_PER_HOUR
+        if allowed:
+            mine.append(now)
+        _web_runs[ip] = mine
+        return allowed
+
+
+def web_start(pair: str, ip: str) -> tuple[int, dict]:
+    """A visitor entered a pair: start the agent in the background and return a job id to poll."""
     symbol = agent_store.clean_pair(pair)
     if not symbol:
         return 400, {"error": "Enter a pair like BTC, SOL or ETHUSDT."}
     now = time.time()
-    cached = agent_store.latest_for_symbol(symbol, WEB_CACHE_SECONDS)
-    if cached:  # the same pair was analysed in the last 15 minutes: show it, do not run or message again
-        return 200, {"ok": True, "cached": True, "age_seconds": int(now - cached["created"]), "post": agent_store.to_post(cached)}
+    posted = agent_store.latest_for_symbol(symbol, WEB_CACHE_SECONDS)
+    if posted:  # already on the dashboard from the last 15 minutes
+        return 200, {"already_posted": True, "age_seconds": int(now - posted["created"]), "post": agent_store.to_post(posted)}
+    with _jobs_lock:
+        for key in [k for k, j in _jobs.items() if now - j["created"] > WEB_JOB_TTL]:
+            del _jobs[key]
+        cached = _web_cache.get(symbol)
+        if cached and now - cached[0] < WEB_CACHE_SECONDS:  # generated a moment ago: reuse it, no new run
+            job_id = _new_job(symbol, now)
+            _jobs[job_id]["created"] = now
+            reuse = cached[1]
+        else:
+            reuse = None
+    if reuse is not None:
+        _finish_job(job_id, symbol, reuse, cache=False)
+        return 202, {"job": job_id}
     if not _allow_web_run(ip, now):
         return 429, {"error": "Too many requests. Please try again later."}
-    try:
-        signal = _run_agent(symbol, timeout=60)
-    except AgentBusy as exc:
-        return 503, {"error": str(exc)}
-    except Exception as exc:
-        logger.warning("Web agent run failed for %s: %s", symbol, exc)
-        return 422, {"error": str(exc)[:200] or "The agent could not run for that pair."}
+    with _jobs_lock:
+        if sum(1 for j in _jobs.values() if j["status"] in ("queued", "running")) >= WEB_MAX_QUEUE:
+            return 503, {"error": "The agent is busy right now. Please try again in a minute."}
+        job_id = _new_job(symbol, now)
+    threading.Thread(target=_run_job, args=(job_id, symbol), name=f"agent-{symbol}", daemon=True).start()
+    return 202, {"job": job_id}
+
+
+def web_status(job_id: str) -> tuple[int, dict]:
+    now = time.time()
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None:
+            return 404, {"error": "That run has expired. Please generate again."}
+        out = {"status": job["status"], "step": job["step"], "total": job["total"], "message": job["message"],
+               "elapsed": int(now - job["created"])}
+        if job["status"] == "done":
+            out.update(post=job["post"], weak=job["weak"], posted=job["posted"])
+        if job["status"] == "error":
+            out["error"] = job["error"]
+    return 200, out
+
+
+def web_publish(job_id: str, ip: str) -> tuple[int, dict]:
+    """The visitor confirmed: save the signal, post it to the dashboard feed and message the bot users."""
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is None or job["status"] != "done":
+            return 404, {"error": "That signal is no longer available. Please generate it again."}
+        if job["posted"]:
+            return (200, job["result"]) if job["result"] else (409, {"error": "This signal is already being posted."})
+        job["posted"] = True  # claim it so a double click cannot post twice
+        signal = job["signal"]
     weak = bool(signal["alternative"])
     fresh = not weak and not agent_store.is_duplicate(signal)
     row = agent_store.save_signal(signal)
     post = agent_store.to_post(row)
     mirrored = agent_store.mirror_to_github([post])
-    notified = 0
-    broadcast = False
+    notified, broadcast = 0, False
     if fresh or (weak and BROADCAST_WEAK):
         notified = len(agent_store.active_subscribers())
         broadcast = _schedule_broadcast(agent_store.format_text(row))
-    return 200, {"ok": True, "cached": False, "post": post, "posted": mirrored, "weak": weak,
-                 "broadcast": broadcast, "notified": notified}
+    result = {"ok": True, "post": post, "posted": mirrored, "weak": weak, "broadcast": broadcast, "notified": notified}
+    _job_update(job_id, result=result)
+    return 200, result
+
+
+def _allow_vote(ip: str, now: float) -> bool:
+    with _web_lock:
+        recent = [t for t in _vote_runs.get(ip, []) if t > now - 3600]
+        allowed = len(recent) < VOTE_LIMIT_PER_IP
+        if allowed:
+            recent.append(now)
+        _vote_runs[ip] = recent
+        return allowed
+
+
+def web_votes(ids: str) -> tuple[int, dict]:
+    wanted = [i for i in str(ids).split(",")[:60] if _VOTE_ID.match(i)]
+    return 200, {"counts": agent_store.vote_counts(wanted)}
+
+
+def web_vote(params: dict, ip: str) -> tuple[int, dict]:
+    signal_id, voter = str(params.get("id", "")), str(params.get("voter", ""))
+    vote = {"up": 1, "down": -1, "none": 0}.get(str(params.get("vote", "")))
+    if not _VOTE_ID.match(signal_id) or not _VOTER_ID.match(voter) or vote is None:
+        return 400, {"error": "Invalid vote."}
+    if not _allow_vote(ip, time.time()):
+        return 429, {"error": "Too many votes. Please try again later."}
+    agent_store.set_vote(signal_id, voter, vote)
+    return 200, {"counts": agent_store.vote_counts([signal_id])[signal_id]}
 
 
 async def _post_init(application: Application) -> None:
@@ -1171,7 +1298,13 @@ def main() -> None:
     if api_port and os.getenv("AGENT_API", "1") != "0":
         import agent_api
 
-        agent_api.start(int(api_port), web_generate, WEB_ORIGINS)
+        agent_api.start(int(api_port), {
+            ("POST", "/generate"): lambda params, ip: web_start(str(params.get("pair", "")), ip),
+            ("GET", "/status"): lambda params, ip: web_status(str(params.get("id", ""))),
+            ("POST", "/publish"): lambda params, ip: web_publish(str(params.get("job", "")), ip),
+            ("GET", "/votes"): lambda params, ip: web_votes(params.get("ids", "")),
+            ("POST", "/vote"): lambda params, ip: web_vote(params, ip),
+        }, WEB_ORIGINS)
     if AGENT_AUTOSCAN and AGENT_SYMBOLS:
         if application.job_queue is not None:
             application.job_queue.run_repeating(agent_scan_job, interval=AGENT_SCAN_MINUTES * 60, first=60, name="agent-scan")

@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="extras.css" />
     <script src="posts.js" defer></script>
+    <script src="votes.js" defer></script>
     <script src="cms.js" defer></script>
     <script src="app.js" defer></script>
     <script src="liquidations.js" defer></script>
@@ -48,13 +49,17 @@
 
         <section class="generator" id="generator" aria-labelledby="gen-title">
           <h2 id="gen-title">Generate an AI signal</h2>
-          <p class="gen-note">Enter a pair and the agent analyses its 15m chart. The result is posted below and sent to everyone on our Telegram bot.</p>
+          <p class="gen-note">Enter a pair and the agent analyses its 15m chart. You will see the signal first and choose whether to post it to the dashboard.</p>
           <form class="gen-form" id="gen-form" novalidate>
             <input id="gen-pair" placeholder="BTC, SOL, ETHUSDT…" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Trading pair" />
             <button class="btn" type="submit" id="gen-go">Generate</button>
           </form>
           <div class="gen-chips" aria-label="Popular pairs">
             <button type="button" data-pair="BTC">BTC</button><button type="button" data-pair="ETH">ETH</button><button type="button" data-pair="SOL">SOL</button><button type="button" data-pair="BNB">BNB</button><button type="button" data-pair="XRP">XRP</button>
+          </div>
+          <div class="gen-progress" id="gen-progress" hidden>
+            <div class="progress" role="progressbar" aria-label="Signal generation progress"><div class="progress-bar" id="gen-bar"></div></div>
+            <p class="gen-stage" id="gen-stage" aria-live="polite"></p>
           </div>
           <p class="form-msg" id="gen-msg" role="status"></p>
           <div id="gen-result"></div>
@@ -93,7 +98,13 @@
             <p><span id="liq-long">Longs liquidated --</span><span id="liq-short">Shorts liquidated --</span></p>
             <div class="liq-bar" aria-hidden="true"><span class="long-liq" id="liq-long-bar"></span><span class="short-liq" id="liq-short-bar"></span></div>
           </div>
-          <div class="feed" id="liq-signals" aria-live="polite"><p class="muted">Waiting for liquidations…</p></div>
+          <div class="liq-btc" aria-label="Bitcoin liquidations">
+            <div class="liq-btc-head"><strong>₿ BTC</strong><span id="liq-btc-price">--</span></div>
+            <p><span id="liq-btc-long">Longs liquidated --</span><span id="liq-btc-short">Shorts liquidated --</span></p>
+            <div class="liq-bar" aria-hidden="true"><span class="long-liq" id="liq-btc-long-bar"></span><span class="short-liq" id="liq-btc-short-bar"></span></div>
+            <p class="muted" id="liq-btc-last">Waiting for BTC liquidations…</p>
+          </div>
+          <div class="feed" id="liq-signals" aria-live="polite"><p class="muted">Connecting to the liquidation feed…</p></div>
           <h3 class="liq-sub">Latest liquidations</h3>
           <ul class="liq-feed" id="liq-feed"><li class="muted">Waiting for the next liquidation…</li></ul>
           <p class="pay-note">Signals are generated automatically from liquidation clusters in the last 15 minutes: liquidated longs give a buy zone, liquidated shorts a sell zone. A heuristic, not financial advice.</p>

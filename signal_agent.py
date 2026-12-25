@@ -24,6 +24,10 @@ BYBIT_URL = os.getenv("BYBIT_API", "https://api.bybit.com").rstrip("/")
 TESTNET_URL = "https://testnet.binancefuture.com"
 ALLOW_TESTNET = os.getenv("ALLOW_TESTNET_DATA", "") == "1"  # testnet prices are not real market prices
 BYBIT_INTERVAL = {"15m": "15", "1h": "60"}
+INTERVAL_SECONDS = {"15m": 900, "1h": 3600}
+GATE_URL = os.getenv("GATE_API", "https://api.gateio.ws").rstrip("/")
+COINBASE_URL = os.getenv("COINBASE_API", "https://api.exchange.coinbase.com").rstrip("/")
+STAGES = 6
 
 
 class AgentError(Exception):
@@ -83,6 +87,51 @@ def _bybit_history(symbol: str, interval: str, days: int) -> list:
     return rows
 
 
+def _gate_history(symbol: str, interval: str, days: int) -> list:
+    """Gate.io USDT perpetuals: another source that is usually reachable from cloud hosts."""
+    contract = f"{symbol[:-4] if symbol.endswith('USDT') else symbol}_USDT"
+    step = INTERVAL_SECONDS[interval]
+    end = int(time.time())
+    start = end - days * 86_400
+    rows: list = []
+    while start < end:
+        stop = min(start + 1900 * step, end)  # at most 2000 candles per request
+        response = requests.get(
+            f"{GATE_URL}/api/v4/futures/usdt/candlesticks",
+            params={"contract": contract, "interval": interval, "from": start, "to": stop},
+            timeout=15,
+        )
+        if response.status_code != 200:
+            raise AgentError(f"HTTP {response.status_code} {response.text[:80]}")
+        rows.extend([int(c["t"]) * 1000, c["o"], c["h"], c["l"], c["c"], c["v"]] for c in response.json())
+        start = stop + 1
+        time.sleep(0.1)
+    return rows
+
+
+def _coinbase_history(symbol: str, interval: str, days: int) -> list:
+    """Coinbase spot (BASE-USD): the last resort. It works from the US but only covers coins Coinbase lists."""
+    product = f"{symbol[:-4] if symbol.endswith('USDT') else symbol}-USD"
+    step = INTERVAL_SECONDS[interval]
+    iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+    end = int(time.time())
+    start = (end - days * 86_400) // step * step
+    rows: list = []
+    while start < end:
+        stop = min(start + 299 * step, end)  # at most 300 candles per request
+        response = requests.get(
+            f"{COINBASE_URL}/products/{product}/candles",
+            params={"granularity": step, "start": iso(start), "end": iso(stop)},
+            headers={"User-Agent": "free-signals-agent"}, timeout=15,
+        )
+        if response.status_code != 200:
+            raise AgentError(f"HTTP {response.status_code} {response.text[:80]}")
+        rows.extend([int(c[0]) * 1000, c[3], c[2], c[1], c[4], c[5]] for c in response.json())  # [t, low, high, open, close, volume]
+        start = stop + step
+        time.sleep(0.15)
+    return rows
+
+
 def _frame(rows: list) -> pd.DataFrame:
     df = pd.DataFrame(rows, columns=COLUMNS)
     for column in COLUMNS[1:]:
@@ -94,6 +143,8 @@ def _frame(rows: list) -> pd.DataFrame:
 def get_history(symbol: str, interval: str = INTERVAL, days: int = HISTORY_DAYS) -> tuple[pd.DataFrame, str]:
     sources = [("Binance", lambda base=base: _binance_history(base, symbol, interval, days)) for base in BINANCE_URLS]
     sources.append(("Bybit", lambda: _bybit_history(symbol, interval, days)))
+    sources.append(("Gate.io", lambda: _gate_history(symbol, interval, days)))
+    sources.append(("Coinbase (spot)", lambda: _coinbase_history(symbol, interval, days)))
     if ALLOW_TESTNET:
         sources.append(("Binance testnet", lambda: _binance_history(TESTNET_URL, symbol, interval, days)))
     problems = []
@@ -184,19 +235,34 @@ def _backtest(X: pd.DataFrame, y: np.ndarray, times: pd.Series) -> dict | None:
 
 
 # ---------------------------------------------------------------- the signal
-def generate_signal(raw_symbol: str, interval: str = INTERVAL, days: int = HISTORY_DAYS) -> dict:
+def _tick(progress, step: int, message: str) -> None:
+    if progress:
+        try:
+            progress(step, STAGES, message)
+        except Exception:  # progress reporting must never break the agent
+            pass
+
+
+def generate_signal(raw_symbol: str, interval: str = INTERVAL, days: int = HISTORY_DAYS, progress=None) -> dict:
+    """`progress(step, total, message)` is called as each of the 6 stages starts."""
     symbol = normalize_symbol(raw_symbol)
+    _tick(progress, 1, f"Fetching {days} days of {symbol} market data")
     df, source = get_history(symbol, interval, days)
+    _tick(progress, 2, f"Calculating indicators from {len(df)} candles ({source})")
     df = add_features(df)
+    _tick(progress, 3, "Labelling past long and short setups")
     labels, known = make_labels(df)
     usable = known & df[FEATURES].notna().all(axis=1).to_numpy()
     if usable.sum() < 300:
         raise AgentError(f"Not enough history to train on for {symbol}.")
     X = df.loc[usable, FEATURES]
     y = labels[usable]
+    _tick(progress, 4, "Backtesting on the most recent data")
     backtest = _backtest(X, y, df.loc[usable, "open_time"])
+    _tick(progress, 5, "Training the model")
     model = _forest().fit(X, y)
 
+    _tick(progress, 6, "Reading the latest candle")
     last = df.iloc[[-1]]
     if not last[FEATURES].notna().all(axis=1).iloc[0]:
         raise AgentError(f"The latest {symbol} candle has no indicators yet.")
@@ -227,6 +293,6 @@ if __name__ == "__main__":
     raw = sys.argv[1] if len(sys.argv) > 1 else input("Enter a Binance perpetual symbol (e.g. BTC, SOL, ETHUSDT): ")
     print(f"\nRunning the agent on {normalize_symbol(raw)}...")
     try:
-        print("\n" + format_text(generate_signal(raw)))
+        print("\n" + format_text(generate_signal(raw, progress=lambda step, total, message: print(f"[{step}/{total}] {message}..."))))
     except AgentError as exc:
         sys.exit(f"Error: {exc}")

@@ -44,6 +44,15 @@ def init_table(db_path: Path = DATABASE_PATH) -> None:
             )"""
         )
         connection.execute(
+            """CREATE TABLE IF NOT EXISTS votes (
+                signal_id TEXT NOT NULL,
+                voter TEXT NOT NULL,
+                vote INTEGER NOT NULL,
+                created INTEGER NOT NULL,
+                PRIMARY KEY (signal_id, voter)
+            )"""
+        )
+        connection.execute(
             """CREATE TABLE IF NOT EXISTS subscribers (
                 chat_id INTEGER PRIMARY KEY,
                 active INTEGER NOT NULL DEFAULT 1,
@@ -121,6 +130,7 @@ def format_text(sig: dict) -> str:
         f"Entry      : {_price(sig['entry'])}",
         f"Take profit: {_price(sig['tp'])}",
         f"Stop loss  : {_price(sig['sl'])}",
+        f"Data       : {sig['source']}" if sig.get("source") else "Data       : n/a",
         _backtest_line(sig.get("backtest")),
         "Confidence is the model's class probability, not a win rate. Not financial advice.",
     ]
@@ -147,7 +157,7 @@ def to_post(row: dict) -> dict:
         f"AI agent signal on the {row.get('interval', '15m')} chart. The target is 1.5 ATR and the stop 1.0 ATR "
         f"from the entry. " + (
             "The model saw no clear setup, so this is only the stronger side. " if row["alternative"] else ""
-        ) + _backtest_line(row.get("backtest")) + " Not financial advice."
+        ) + _backtest_line(row.get("backtest")) + (f" Price data: {row['source']}." if row.get("source") else "") + " Not financial advice."
     )
     return {
         "id": f"ai-{row['symbol']}-{row['created']}", "kind": "signal", "auto": True, "label": "AI",
@@ -234,3 +244,30 @@ def set_active(chat_id: int, active: bool, db_path: Path = DATABASE_PATH) -> Non
 def active_subscribers(db_path: Path = DATABASE_PATH) -> list[int]:
     with sqlite3.connect(db_path) as connection:
         return [row[0] for row in connection.execute("SELECT chat_id FROM subscribers WHERE active = 1 ORDER BY joined")]
+
+
+# ---------------------------------------------------------------- thumbs up / down on signals
+def set_vote(signal_id: str, voter: str, vote: int, db_path: Path = DATABASE_PATH) -> None:
+    """vote: 1 = thumbs up, -1 = thumbs down, 0 = take the vote back. One vote per voter per signal."""
+    with sqlite3.connect(db_path) as connection:
+        if vote == 0:
+            connection.execute("DELETE FROM votes WHERE signal_id = ? AND voter = ?", (signal_id, voter))
+        else:
+            connection.execute(
+                """INSERT INTO votes (signal_id, voter, vote, created) VALUES (?, ?, ?, ?)
+                   ON CONFLICT(signal_id, voter) DO UPDATE SET vote = excluded.vote""",
+                (signal_id, voter, vote, int(time.time())),
+            )
+
+
+def vote_counts(ids: list[str], db_path: Path = DATABASE_PATH) -> dict[str, dict]:
+    counts = {signal_id: {"up": 0, "down": 0} for signal_id in ids}
+    if not ids:
+        return counts
+    with sqlite3.connect(db_path) as connection:
+        marks = ",".join("?" * len(ids))
+        for signal_id, vote, total in connection.execute(
+            f"SELECT signal_id, vote, COUNT(*) FROM votes WHERE signal_id IN ({marks}) GROUP BY signal_id, vote", ids
+        ):
+            counts[signal_id]["up" if vote > 0 else "down"] = total
+    return counts

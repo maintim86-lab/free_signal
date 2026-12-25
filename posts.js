@@ -183,10 +183,12 @@ function renderSignal(post, onDelete) {
   });
   if (levels.children.length) card.append(levels);
   card.append(el('p', 'tap-hint', 'Tap to open the coin page'));
+  if (globalThis.attachVotes) globalThis.attachVotes(card, post);
 
   const open = () => openSignal(post);
   card.addEventListener('click', open);
   card.addEventListener('keydown', (event) => {
+    if (event.target !== card) return; // keys on the vote buttons must not open the card
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
   });
   if (onDelete) {
