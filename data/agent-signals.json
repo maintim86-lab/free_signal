@@ -1,5 +1,23 @@
 [
   {
+    "id": "ai-GTCUSDT-1798323034",
+    "kind": "signal",
+    "auto": true,
+    "label": "AI",
+    "title": "GTC SHORT",
+    "coin": "GTC",
+    "direction": "short",
+    "time": "2026-12-26 22:10 UTC",
+    "price": "0.09730",
+    "sl": "0.09761",
+    "tp1": "0.09684",
+    "strength": "46.3%",
+    "strengthLabel": "Model confidence",
+    "body": "AI agent signal on the 15m chart. The target is 1.5 ATR and the stop 1.0 ATR from the entry. Backtest (14d holdout): 44.6% of 811 calls hit their target first (about 41.3% by chance). Price data: Coinbase (spot). Not financial advice.",
+    "created": 1798323034,
+    "alternative": false
+  },
+  {
     "id": "ai-BTCUSDT-1798322893",
     "kind": "signal",
     "auto": true,
