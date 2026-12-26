@@ -233,7 +233,7 @@
     $('#adm-msg').textContent = 'The agent-api address in index.html is empty. Set it to your bot address (for example https://your-bot.up.railway.app) and redeploy.';
   } else {
     const agentRunner = createAgentRunner({
-      api: botApi, getToken: () => (cfg() || {}).token, input: $('#adm-pair'), runButton: $('#adm-run'),
+      api: botApi, getToken: () => (cfg() || {}).token, getRepo: () => (cfg() || {}).repo, input: $('#adm-pair'), runButton: $('#adm-run'),
       progress: $('#adm-progress'), bar: $('#adm-bar'), stage: $('#adm-stage'), msg: $('#adm-msg'), result: $('#adm-result'),
       diag: $('#adm-diag'), checkButton: $('#adm-check'),
     });

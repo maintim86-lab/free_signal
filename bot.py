@@ -1085,11 +1085,19 @@ def web_check_admin(auth_header: str, ip: str) -> tuple[bool, str | None]:
             f"https://api.github.com/repos/{agent_store.GITHUB_REPO}", timeout=10,
             headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
         )
-        if response.status_code == 200:
+        repo, code = agent_store.GITHUB_REPO, response.status_code
+        if code == 200:
             ok = bool((response.json().get("permissions") or {}).get("push"))
-            reason, ttl = ("", 600) if ok else ("That token's account cannot write to the repository.", 120)
-        elif response.status_code in (401, 403, 404):
-            reason, ttl = "GitHub rejected the token, or it cannot see the repository.", 120
+            reason, ttl = ("", 600) if ok else (f"The token's account can see '{repo}' but cannot write to it (HTTP 200, no push permission).", 20)
+        elif code == 401:
+            reason, ttl = "GitHub says this token is invalid or expired (HTTP 401). Create a new token and set it up again in this panel.", 20
+        elif code == 404:
+            reason, ttl = (f"GitHub cannot find the repository '{repo}' with this token (HTTP 404). The bot's GITHUB_REPO must be exactly "
+                           "owner/repo, and the token must have access to that repository."), 20
+        elif code == 403:
+            reason, ttl = f"GitHub refused the request for '{repo}' (HTTP 403): the token lacks permission, or GitHub is rate limiting.", 20
+        else:
+            reason = f"GitHub answered HTTP {code} when checking '{repo}'."
     except Exception:
         logger.exception("Admin check failed")
     if ttl:

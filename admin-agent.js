@@ -1,6 +1,6 @@
 // Run the signal agent from the admin panel: progress, the signal, then post / post + message bot users / discard.
 // The admin's GitHub token is sent to the bot, which checks that it can write to the repository.
-function createAgentRunner({ api, getToken, input, progress, bar, stage, msg, result, runButton, diag, checkButton }) {
+function createAgentRunner({ api, getToken, getRepo = () => '', input, progress, bar, stage, msg, result, runButton, diag, checkButton }) {
   const POLL_MS = 1000;
   const MAX_WAIT_MS = 5 * 60 * 1000;
   let busy = false;
@@ -138,6 +138,7 @@ function createAgentRunner({ api, getToken, input, progress, bar, stage, msg, re
       } else {
         row(true, 'Bot address', api);
       }
+      if (getRepo()) row(true, 'Repository in this panel', getRepo());
       try {
         await call('/health');
         row(true, 'Bot reachable', 'The bot answered.');
@@ -149,7 +150,8 @@ function createAgentRunner({ api, getToken, input, progress, bar, stage, msg, re
       try {
         data = await call('/diagnose', null, true);
       } catch (error) {
-        row(false, 'Admin check', error.message);
+        const repo = getRepo();
+        row(false, 'Admin check', repo ? `${error.message} This panel is set to ${repo}; the bot's GITHUB_REPO variable must be exactly the same.` : error.message);
         return;
       }
       row(true, 'Admin check', 'The bot accepted your GitHub token.');

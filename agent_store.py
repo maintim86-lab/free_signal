@@ -17,9 +17,23 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 DATABASE_PATH = Path(os.getenv("DATABASE_PATH", "free_signal.sqlite3"))
-GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "").strip()
-GITHUB_REPO = os.getenv("GITHUB_REPO", "").strip()
-GITHUB_BRANCH = os.getenv("GITHUB_BRANCH", "main").strip() or "main"
+def _clean(value: str) -> str:
+    """Railway variables often arrive with quotes or stray spaces."""
+    return str(value or "").strip().strip("\"'").strip()
+
+
+def _clean_repo(value: str) -> str:
+    """Accepts owner/repo as well as https://github.com/owner/repo(.git)/ and similar."""
+    repo = _clean(value)
+    for prefix in ("https://github.com/", "http://github.com/", "github.com/"):
+        if repo.lower().startswith(prefix):
+            repo = repo[len(prefix):]
+    return repo.strip("/").removesuffix(".git").strip("/")
+
+
+GITHUB_TOKEN = _clean(os.getenv("GITHUB_TOKEN", ""))
+GITHUB_REPO = _clean_repo(os.getenv("GITHUB_REPO", ""))
+GITHUB_BRANCH = _clean(os.getenv("GITHUB_BRANCH", "main")) or "main"
 SIGNALS_PATH = os.getenv("AGENT_SIGNALS_PATH", "data/agent-signals.json").strip()
 COOLDOWN_SECONDS = int(os.getenv("AGENT_COOLDOWN_MINUTES", "120")) * 60
 
