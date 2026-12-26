@@ -57,25 +57,6 @@
     "created": 1797411695
   },
   {
-    "id": 1797411213127,
-    "kind": "signal",
-    "index": "56",
-    "title": "ETH SHORT",
-    "body": "Bearish Breakdown (Trend Continuation)",
-    "coin": "ETH",
-    "logo": "data/img/logo-1797411213127.png",
-    "direction": "short",
-    "time": "Now",
-    "price": "1,381.53",
-    "probability": "60",
-    "sl": "1,421",
-    "tp1": "1,338",
-    "tp2": "1,245",
-    "tp3": "1,160",
-    "image": null,
-    "created": 1797411213
-  },
-  {
     "id": 1797408717021,
     "kind": "blog",
     "title": "Btc bearish",
