@@ -2,9 +2,13 @@
 """Free Signal server: serves the site plus a small JSON API. Stdlib only.
 Run:  python server.py   then open http://localhost:8000
 """
-import contextlib, hashlib, hmac, json, os, re, secrets, sqlite3, subprocess, sys, threading, time, traceback
+import contextlib, hashlib, hmac, json, os, re, secrets, signal, sqlite3, subprocess, sys, threading, time, traceback
+import urllib.error, urllib.request
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+import agent_store
 
 # ---- Settings (override with environment variables) ----
 ADMIN_PHONE = os.environ.get("ADMIN_PHONE", "+254700000000")  # <- set YOUR admin phone number
@@ -24,9 +28,14 @@ try:
 except OSError as exc:
     print(f"WARNING: cannot use DB_PATH={DB} ({exc}). Using a local file; data is lost on redeploy.")
     DB = os.path.join(HERE, "freesignal.db")
-TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+TYPES = {".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
 FILES = {"index.html", "app.js", "posts.js", "styles.css", "extras.css",
-         "login.html", "auth.js", "admin.html", "admin.js", "logo-mark.png", "logo-full.jpg"}
+         "login.html", "auth.js", "admin.html", "admin.js", "logo-mark.png", "logo-full.jpg",
+         "admin-agent.js", "agent.js", "cms.js", "generator.js", "liquidations.js", "data/posts.json"}
+# The agent lives in bot.py. It runs next to the website and these paths are passed on to it.
+BOT_PORT = int(os.environ.get("BOT_PORT", "8799"))
+AGENT_GET = ("/health", "/status", "/votes", "/diagnose")
+AGENT_POST = ("/generate", "/publish", "/vote")
 KINDS = ("signal", "blog", "update")
 BTC_ENABLED = os.environ.get("BTC_SIGNAL", "1") != "0"
 BTC_REFRESH = int(os.environ.get("BTC_REFRESH_SECONDS", "3600"))
@@ -129,6 +138,31 @@ def btc_worker():
         time.sleep(wait)
 
 
+def bot_worker():
+    """Run the Telegram bot and its agent API, and restart it if it stops."""
+    while True:
+        proc = subprocess.Popen([sys.executable, os.path.join(HERE, "bot.py")], cwd=HERE,
+                                env={**os.environ, "PORT": str(BOT_PORT), "AGENT_API": "1"})
+        print(f"The bot stopped (exit code {proc.wait()}). Restarting in 30 seconds.")
+        time.sleep(30)
+
+
+def agent_signals():
+    """Signals saved by the bot on this server, plus the ones committed to the repository."""
+    try:
+        posts = [agent_store.to_post(row) for row in agent_store.recent_signals(200)]
+    except sqlite3.Error:
+        posts = []  # the bot has not created its table (yet)
+    try:
+        with open(os.path.join(HERE, "data", "agent-signals.json"), encoding="utf-8") as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        saved = []
+    ids = {p["id"] for p in posts}
+    return sorted(posts + [p for p in saved if p.get("id") not in ids],
+                  key=lambda p: p.get("created", 0), reverse=True)[:200]
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "FreeSignal"
 
@@ -171,6 +205,33 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         self._safe(self._delete)
 
+    def do_OPTIONS(self):
+        self._safe(self._proxy)
+
+    def _proxy(self):
+        headers = {k: self.headers[k] for k in ("Content-Type", "Authorization", "Origin") if self.headers.get(k)}
+        # A request from this site is not cross-origin, so SITE_ORIGIN must not reject it.
+        if urlsplit(headers.get("Origin", "")).netloc == self.headers.get("Host"):
+            del headers["Origin"]
+        headers["X-Forwarded-For"] = self.ip()
+        body = None
+        if self.command == "POST":
+            n = int(self.headers.get("Content-Length", 0))
+            if not 0 <= n <= 2000:
+                return self.send(400, {"error": "Bad request."})
+            body = self.rfile.read(n)
+        req = urllib.request.Request(f"http://127.0.0.1:{BOT_PORT}{self.path}", body, headers, method=self.command)
+        try:
+            try:
+                res = urllib.request.urlopen(req, timeout=60)
+            except urllib.error.HTTPError as exc:
+                res = exc
+            with res:
+                cors = [(k, v) for k, v in res.headers.items() if k.lower().startswith("access-control-")]
+                return self.send(res.status, res.read(), headers=cors)
+        except OSError:
+            return self.send(503, {"error": "The agent is not running. Check TELEGRAM_BOT_TOKEN and the server logs."})
+
     def do_HEAD(self):
         self.send(200, b"", "text/plain")
 
@@ -206,6 +267,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _get(self):
         path = self.path.split("?")[0]
+        if path in AGENT_GET:
+            return self._proxy()
+        if path == "/data/agent-signals.json":
+            return self.send(200, agent_signals())
         if path == "/api/me":
             u = self.user()
             return self.send(200, {"user": {"phone": u["phone"], "role": u["role"]} if u else None})
@@ -225,13 +290,15 @@ class Handler(BaseHTTPRequestHandler):
                 rows = c.execute("SELECT * FROM posts ORDER BY id DESC LIMIT 100").fetchall()
             return self.send(200, {"posts": [dict(r) for r in rows]})
         name = "index.html" if path == "/" else path.lstrip("/")
-        if name in FILES and os.path.isfile(os.path.join(HERE, name)):
+        if (name in FILES or re.fullmatch(r"data/img/[\w-]+\.(png|jpg)", name)) and os.path.isfile(os.path.join(HERE, name)):
             with open(os.path.join(HERE, name), "rb") as f:
                 return self.send(200, f.read(), TYPES[os.path.splitext(name)[1]])
         self.send(404, {"error": "Not found"})
 
     def _post(self):
         path = self.path.split("?")[0]
+        if path in AGENT_POST:
+            return self._proxy()
         d = self.json_body()
         if d is None:
             return self.send(400, {"error": "Bad request."})
@@ -322,6 +389,11 @@ if __name__ == "__main__":
     init()
     if BTC_ENABLED:
         threading.Thread(target=btc_worker, daemon=True).start()
+    if os.environ.get("TELEGRAM_BOT_TOKEN", "").strip():
+        threading.Thread(target=bot_worker, daemon=True).start()
+    else:
+        print("WARNING: TELEGRAM_BOT_TOKEN is not set, so the bot and the signal agent are off.")
+    signal.signal(signal.SIGTERM, lambda *args: sys.exit(0))
     print(f"Free Signal running on http://localhost:{PORT}  (admin phone: {norm_phone(ADMIN_PHONE)}, data: {DB})")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
     

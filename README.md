@@ -14,6 +14,10 @@ python -m http.server 8000
 
 Then open <http://localhost:8000>. It can also be hosted as a static site, for example with GitHub Pages using the repository root as the publishing source.
 
+## Website and agent on one server
+
+`python server.py` serves the site and, when `TELEGRAM_BOT_TOKEN` is set, also runs `bot.py` and passes the agent requests on to it. Do not run a second copy of the bot with the same token.
+
 ## Telegram bot
 
 The Telegram bot supports free and premium signal viewing, admin-only signal publishing, premium-channel membership checks, and optional external premium-access and donation links.
