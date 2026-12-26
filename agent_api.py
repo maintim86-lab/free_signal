@@ -42,7 +42,7 @@ def start(port: int, routes: dict, origins=("*",)) -> ThreadingHTTPServer:
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
             self.end_headers()
             if body and self.command != "HEAD":
                 self.wfile.write(body)
@@ -75,7 +75,9 @@ def start(port: int, routes: dict, origins=("*",)) -> ThreadingHTTPServer:
                 return self._send(200, {"ok": True})
             if self._allowed_origin() is None:
                 return self._send(403, {"error": "This site is not allowed to use the agent."})
-            self._dispatch("GET", parts.path, {key: values[0] for key, values in parse_qs(parts.query).items()})
+            params = {key: values[0] for key, values in parse_qs(parts.query).items()}
+            params["_auth"] = self.headers.get("Authorization", "")  # set here, never taken from the client
+            self._dispatch("GET", parts.path, params)
 
         def do_POST(self):
             path = urlsplit(self.path).path
@@ -90,6 +92,7 @@ def start(port: int, routes: dict, origins=("*",)) -> ThreadingHTTPServer:
                 data = None
             if not isinstance(data, dict):
                 return self._send(400, {"error": "Send a JSON object."})
+            data["_auth"] = self.headers.get("Authorization", "")
             self._dispatch("POST", path, data)
 
     server = ThreadingHTTPServer(("0.0.0.0", port), Handler)

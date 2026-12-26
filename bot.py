@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import hashlib
 import io
 import json
 import logging
@@ -1045,6 +1046,67 @@ _VOTE_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
 _VOTER_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
 
+_admin_cache: dict[str, tuple[float, bool, str]] = {}  # sha256(token) -> (expires, is_admin, reason); the token itself is never kept
+_verify_runs: dict[str, list[float]] = {}
+
+
+def _allow_verify(ip: str, now: float) -> bool:
+    with _web_lock:
+        recent = [t for t in _verify_runs.get(ip, []) if t > now - 3600]
+        allowed = len(recent) < 30
+        if allowed:
+            recent.append(now)
+        _verify_runs[ip] = recent
+        return allowed
+
+
+def web_check_admin(auth_header: str, ip: str) -> tuple[bool, str | None]:
+    """The webapp's admin panel sends the admin's GitHub token. It counts as admin when that token can
+    write to GITHUB_REPO, the same repo the signals are published to. Returns (is_admin, error)."""
+    parts = str(auth_header or "").split(None, 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].strip():
+        return False, None  # an ordinary visitor
+    token = parts[1].strip()
+    if not agent_store.GITHUB_REPO:
+        return False, "The bot has no GITHUB_REPO set, so it cannot verify admins."
+    key = hashlib.sha256(token.encode()).hexdigest()
+    now = time.time()
+    with _web_lock:
+        hit = _admin_cache.get(key)
+    if hit and hit[0] > now:
+        return hit[1], (None if hit[1] else hit[2])
+    if not _allow_verify(ip, now):
+        return False, "Too many admin checks. Try again later."
+    ok, reason, ttl = False, "Could not reach GitHub to check the token.", 0
+    try:
+        import requests
+
+        response = requests.get(
+            f"https://api.github.com/repos/{agent_store.GITHUB_REPO}", timeout=10,
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"},
+        )
+        if response.status_code == 200:
+            ok = bool((response.json().get("permissions") or {}).get("push"))
+            reason, ttl = ("", 600) if ok else ("That token's account cannot write to the repository.", 120)
+        elif response.status_code in (401, 403, 404):
+            reason, ttl = "GitHub rejected the token, or it cannot see the repository.", 120
+    except Exception:
+        logger.exception("Admin check failed")
+    if ttl:
+        with _web_lock:
+            if len(_admin_cache) > 200:
+                _admin_cache.clear()
+            _admin_cache[key] = (now + ttl, ok, reason)
+    return ok, (None if ok else reason)
+
+
+def _with_admin(params: dict, ip: str, action) -> tuple[int, dict]:
+    admin, error = web_check_admin(str(params.get("_auth", "")), ip)
+    if error:  # a token was sent but is not valid: say so instead of quietly treating the admin as a visitor
+        return 401, {"error": error}
+    return action(admin)
+
+
 def _job_update(job_id: str, **fields) -> None:
     with _jobs_lock:
         if job_id in _jobs:
@@ -1066,7 +1128,7 @@ def _finish_job(job_id: str, symbol: str, signal: dict, cache: bool = True) -> N
                 post=agent_store.to_post(row), weak=bool(signal["alternative"]))
 
 
-def _run_job(job_id: str, symbol: str) -> None:
+def _run_job(job_id: str, symbol: str, admin: bool = False) -> None:
     def progress(step: int, total: int, message: str) -> None:
         _job_update(job_id, status="running", step=step, total=total, message=message)
 
@@ -1079,7 +1141,7 @@ def _run_job(job_id: str, symbol: str) -> None:
         logger.warning("Web agent run failed for %s: %s", symbol, exc)
         _job_update(job_id, status="error", error=(str(exc)[:300] or "The agent could not run for that pair."))
         return
-    _finish_job(job_id, symbol, signal)
+    _finish_job(job_id, symbol, signal, cache=not admin)  # an admin's unposted signal is not offered to visitors
 
 
 def _allow_web_run(ip: str, now: float) -> bool:
@@ -1094,19 +1156,19 @@ def _allow_web_run(ip: str, now: float) -> bool:
         return allowed
 
 
-def web_start(pair: str, ip: str) -> tuple[int, dict]:
+def web_start(pair: str, ip: str, admin: bool = False) -> tuple[int, dict]:
     """A visitor entered a pair: start the agent in the background and return a job id to poll."""
     symbol = agent_store.clean_pair(pair)
     if not symbol:
         return 400, {"error": "Enter a pair like BTC, SOL or ETHUSDT."}
     now = time.time()
-    posted = agent_store.latest_for_symbol(symbol, WEB_CACHE_SECONDS)
+    posted = None if admin else agent_store.latest_for_symbol(symbol, WEB_CACHE_SECONDS)
     if posted:  # already on the dashboard from the last 15 minutes
         return 200, {"already_posted": True, "age_seconds": int(now - posted["created"]), "post": agent_store.to_post(posted)}
     with _jobs_lock:
         for key in [k for k, j in _jobs.items() if now - j["created"] > WEB_JOB_TTL]:
             del _jobs[key]
-        cached = _web_cache.get(symbol)
+        cached = None if admin else _web_cache.get(symbol)
         if cached and now - cached[0] < WEB_CACHE_SECONDS:  # generated a moment ago: reuse it, no new run
             job_id = _new_job(symbol, now)
             _jobs[job_id]["created"] = now
@@ -1116,13 +1178,13 @@ def web_start(pair: str, ip: str) -> tuple[int, dict]:
     if reuse is not None:
         _finish_job(job_id, symbol, reuse, cache=False)
         return 202, {"job": job_id}
-    if not _allow_web_run(ip, now):
+    if not admin and not _allow_web_run(ip, now):
         return 429, {"error": "Too many requests. Please try again later."}
     with _jobs_lock:
         if sum(1 for j in _jobs.values() if j["status"] in ("queued", "running")) >= WEB_MAX_QUEUE:
             return 503, {"error": "The agent is busy right now. Please try again in a minute."}
         job_id = _new_job(symbol, now)
-    threading.Thread(target=_run_job, args=(job_id, symbol), name=f"agent-{symbol}", daemon=True).start()
+    threading.Thread(target=_run_job, args=(job_id, symbol, admin), name=f"agent-{symbol}", daemon=True).start()
     return 202, {"job": job_id}
 
 
@@ -1141,8 +1203,11 @@ def web_status(job_id: str) -> tuple[int, dict]:
     return 200, out
 
 
-def web_publish(job_id: str, ip: str) -> tuple[int, dict]:
-    """The visitor confirmed: save the signal, post it to the dashboard feed and message the bot users."""
+def web_publish(job_id: str, ip: str, admin: bool = False, notify=None) -> tuple[int, dict]:
+    """Confirmed: save the signal and post it to the dashboard feed. Visitors also message the bot users;
+    the admin chooses with `notify` (true = message them, false = dashboard only)."""
+    if notify is not None and not admin:
+        return 403, {"error": "Only the admin can choose who receives a signal."}
     with _jobs_lock:
         job = _jobs.get(job_id)
         if job is None or job["status"] != "done":
@@ -1157,7 +1222,7 @@ def web_publish(job_id: str, ip: str) -> tuple[int, dict]:
     post = agent_store.to_post(row)
     mirrored = agent_store.mirror_to_github([post])
     notified, broadcast = 0, False
-    if fresh or (weak and BROADCAST_WEAK):
+    if bool(notify) if notify is not None else (fresh or (weak and BROADCAST_WEAK)):
         notified = len(agent_store.active_subscribers())
         broadcast = _schedule_broadcast(agent_store.format_text(row))
     result = {"ok": True, "post": post, "posted": mirrored, "weak": weak, "broadcast": broadcast, "notified": notified}
@@ -1189,6 +1254,17 @@ def web_vote(params: dict, ip: str) -> tuple[int, dict]:
         return 429, {"error": "Too many votes. Please try again later."}
     agent_store.set_vote(signal_id, voter, vote)
     return 200, {"counts": agent_store.vote_counts([signal_id])[signal_id]}
+
+
+def web_routes() -> dict:
+    """What the website may ask the bot to do (see agent_api.py)."""
+    return {
+        ("POST", "/generate"): lambda params, ip: _with_admin(params, ip, lambda admin: web_start(str(params.get("pair", "")), ip, admin)),
+        ("GET", "/status"): lambda params, ip: web_status(str(params.get("id", ""))),
+        ("POST", "/publish"): lambda params, ip: _with_admin(params, ip, lambda admin: web_publish(str(params.get("job", "")), ip, admin, params.get("notify"))),
+        ("GET", "/votes"): lambda params, ip: web_votes(params.get("ids", "")),
+        ("POST", "/vote"): lambda params, ip: web_vote(params, ip),
+    }
 
 
 async def _post_init(application: Application) -> None:
@@ -1399,13 +1475,7 @@ def main() -> None:
     if api_port and os.getenv("AGENT_API", "1") != "0":
         import agent_api
 
-        agent_api.start(int(api_port), {
-            ("POST", "/generate"): lambda params, ip: web_start(str(params.get("pair", "")), ip),
-            ("GET", "/status"): lambda params, ip: web_status(str(params.get("id", ""))),
-            ("POST", "/publish"): lambda params, ip: web_publish(str(params.get("job", "")), ip),
-            ("GET", "/votes"): lambda params, ip: web_votes(params.get("ids", "")),
-            ("POST", "/vote"): lambda params, ip: web_vote(params, ip),
-        }, WEB_ORIGINS)
+        agent_api.start(int(api_port), web_routes(), WEB_ORIGINS)
     if AGENT_AUTOSCAN and AGENT_SYMBOLS:
         if application.job_queue is not None:
             application.job_queue.run_repeating(agent_scan_job, interval=AGENT_SCAN_MINUTES * 60, first=60, name="agent-scan")
