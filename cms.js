@@ -115,6 +115,22 @@
         <button class="btn" type="button" id="cms-save">Save and continue</button>
       </div>
       <div id="cms-main" hidden>
+        <div class="panel" id="adm-agent">
+          <h2>🤖 Run the agent</h2>
+          <p class="pay-note">Enter a symbol and watch the progress. Then choose whether to post the signal to the dashboard, with or without messaging the bot users.</p>
+          <div class="gen-form">
+            <input id="adm-pair" placeholder="BTC, SOL, ETHUSDT…" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Trading pair" />
+            <button class="btn" type="button" id="adm-run">Run</button>
+            <button class="btn secondary" type="button" id="adm-check">Check setup</button>
+          </div>
+          <div class="gen-progress" id="adm-progress" hidden>
+            <div class="progress"><div class="progress-bar" id="adm-bar"></div></div>
+            <p class="gen-stage" id="adm-stage" aria-live="polite"></p>
+          </div>
+          <p class="form-msg" id="adm-msg" role="status"></p>
+          <ul class="diag" id="adm-diag"></ul>
+          <div id="adm-result"></div>
+        </div>
         <div class="panel">
           <h2>Add a signal</h2>
           <p class="pay-note">Every field is optional. Leave the logo empty to use the coin's logo automatically.</p>
@@ -209,6 +225,25 @@
     show();
   }));
 
+  const botMeta = document.querySelector('meta[name="agent-api"]');
+  const botApi = ((botMeta && botMeta.content) || '').trim().replace(/\/$/, '');
+  if (!botApi) {
+    $('#adm-run').disabled = true;
+    $('#adm-check').disabled = true;
+    $('#adm-msg').textContent = 'The agent-api address in index.html is empty. Set it to your bot address (for example https://your-bot.up.railway.app) and redeploy.';
+  } else {
+    const agentRunner = createAgentRunner({
+      api: botApi, getToken: () => (cfg() || {}).token, input: $('#adm-pair'), runButton: $('#adm-run'),
+      progress: $('#adm-progress'), bar: $('#adm-bar'), stage: $('#adm-stage'), msg: $('#adm-msg'), result: $('#adm-result'),
+      diag: $('#adm-diag'), checkButton: $('#adm-check'),
+    });
+    $('#adm-run').addEventListener('click', () => agentRunner.run($('#adm-pair').value));
+    $('#adm-check').addEventListener('click', () => agentRunner.check());
+    $('#adm-pair').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); agentRunner.run($('#adm-pair').value); }
+    });
+  }
+
   const SIGNAL_FIELDS = ['coin', 'index', 'time', 'price', 'probability', 'sl', 'tp1', 'tp2', 'tp3', 'body'];
 
   $('#sig-add').addEventListener('click', (event) => busy(event.currentTarget, async () => {
@@ -253,4 +288,3 @@
     say('Published. The site updates in about a minute.', true);
   }));
 })();
-      

@@ -42,7 +42,7 @@ ADMIN_USER_IDS = {
     for value in os.getenv("ADMIN_USER_IDS", "").split(",")
     if value.strip()
 }
-BOT_VERSION = "2026-12-15"
+BOT_VERSION = "2026-12-26"
 
 
 def _parse_admins(raw: str) -> tuple[set[str], set[int]]:
@@ -1256,6 +1256,39 @@ def web_vote(params: dict, ip: str) -> tuple[int, dict]:
     return 200, {"counts": agent_store.vote_counts([signal_id])[signal_id]}
 
 
+def web_diagnose(admin: bool) -> tuple[int, dict]:
+    if not admin:
+        return 403, {"error": "Admin only. Open the ** panel and set up your GitHub token first."}
+    import diagnostics
+
+    return 200, {"checks": diagnostics.run_checks(), "origins": list(WEB_ORIGINS), "version": BOT_VERSION}
+
+
+def _api_port() -> int | None:
+    """Railway sets PORT. Without it the web API used to stay off silently; now it falls back to 8080."""
+    if os.getenv("AGENT_API", "1") == "0":
+        return None
+    raw = os.getenv("PORT") or os.getenv("AGENT_API_PORT") or "8080"
+    try:
+        return int(raw)
+    except ValueError:
+        logger.warning("PORT=%r is not a number, so the web API is off.", raw)
+        return None
+
+
+def _log_setup_checks() -> None:
+    try:
+        import diagnostics
+
+        for check in diagnostics.run_checks():
+            if check["ok"]:
+                logger.info("Setup check OK: %s: %s", check["name"], check["detail"])
+            else:
+                logger.warning("Setup check FAILED: %s: %s. %s", check["name"], check["detail"], check["hint"])
+    except Exception:
+        logger.exception("Setup checks could not run")
+
+
 def web_routes() -> dict:
     """What the website may ask the bot to do (see agent_api.py)."""
     return {
@@ -1264,6 +1297,7 @@ def web_routes() -> dict:
         ("POST", "/publish"): lambda params, ip: _with_admin(params, ip, lambda admin: web_publish(str(params.get("job", "")), ip, admin, params.get("notify"))),
         ("GET", "/votes"): lambda params, ip: web_votes(params.get("ids", "")),
         ("POST", "/vote"): lambda params, ip: web_vote(params, ip),
+        ("GET", "/diagnose"): lambda params, ip: _with_admin(params, ip, web_diagnose),
     }
 
 
@@ -1471,11 +1505,16 @@ def main() -> None:
     application.add_handler(CallbackQueryHandler(handle_button))
     application.add_handler(MessageHandler(filters.Document.ALL, admin_document))
     application.add_handler(MessageHandler((filters.PHOTO | filters.TEXT) & ~filters.COMMAND, admin_message))
-    api_port = os.getenv("PORT") or os.getenv("AGENT_API_PORT")
-    if api_port and os.getenv("AGENT_API", "1") != "0":
+    api_port = _api_port()
+    if api_port:
         import agent_api
 
-        agent_api.start(int(api_port), web_routes(), WEB_ORIGINS)
+        try:
+            agent_api.start(api_port, web_routes(), WEB_ORIGINS)
+            logger.info("Web API is on port %s. Check https://<your bot domain>/health in a browser.", api_port)
+        except OSError:
+            logger.exception("Could not start the web API on port %s", api_port)
+        threading.Thread(target=_log_setup_checks, name="setup-checks", daemon=True).start()
     if AGENT_AUTOSCAN and AGENT_SYMBOLS:
         if application.job_queue is not None:
             application.job_queue.run_repeating(agent_scan_job, interval=AGENT_SCAN_MINUTES * 60, first=60, name="agent-scan")
