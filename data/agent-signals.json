@@ -1,5 +1,23 @@
 [
   {
+    "id": "ai-ENAUSDT-1798406964",
+    "kind": "signal",
+    "auto": true,
+    "label": "AI",
+    "title": "ENA SHORT",
+    "coin": "ENA",
+    "direction": "short",
+    "time": "2026-12-27 21:29 UTC",
+    "price": "0.12850",
+    "sl": "0.12948",
+    "tp1": "0.12703",
+    "strength": "37.7%",
+    "strengthLabel": "Model confidence",
+    "body": "AI agent signal on the 15m chart. The target is 1.5 ATR and the stop 1.0 ATR from the entry. Backtest (11d holdout): 36.9% of 1088 calls hit their target first (about 37.5% by chance). Price data: Gate.io. Not financial advice.",
+    "created": 1798406964,
+    "alternative": false
+  },
+  {
     "id": "ai-BTCUSDT-1798406927",
     "kind": "signal",
     "auto": true,
@@ -3579,24 +3597,6 @@
     "strengthLabel": "Model confidence",
     "body": "AI agent signal on the 15m chart. The target is 1.5 ATR and the stop 1.0 ATR from the entry. Backtest (11d holdout): 40.8% of 1144 calls hit their target first (about 37.5% by chance). Price data: Gate.io. Not financial advice.",
     "created": 1798400438,
-    "alternative": false
-  },
-  {
-    "id": "ai-BTCUSDT-1798400251",
-    "kind": "signal",
-    "auto": true,
-    "label": "AI",
-    "title": "BTC SHORT",
-    "coin": "BTC",
-    "direction": "short",
-    "time": "2026-12-27 19:37 UTC",
-    "price": "50148.5",
-    "sl": "50301.6",
-    "tp1": "49918.9",
-    "strength": "43.1%",
-    "strengthLabel": "Model confidence",
-    "body": "AI agent signal on the 15m chart. The target is 1.5 ATR and the stop 1.0 ATR from the entry. Backtest (11d holdout): 36.8% of 859 calls hit their target first (about 36.5% by chance). Price data: Gate.io. Not financial advice.",
-    "created": 1798400251,
     "alternative": false
   }
 ]
