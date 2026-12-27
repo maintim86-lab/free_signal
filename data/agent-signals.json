@@ -1,5 +1,23 @@
 [
   {
+    "id": "ai-ETHUSDT-1798404631",
+    "kind": "signal",
+    "auto": true,
+    "label": "AI",
+    "title": "ETH SHORT",
+    "coin": "ETH",
+    "direction": "short",
+    "time": "2026-12-27 20:50 UTC",
+    "price": "1595.2",
+    "sl": "1601.4",
+    "tp1": "1585.9",
+    "strength": "42.3%",
+    "strengthLabel": "Model confidence",
+    "body": "AI agent signal on the 15m chart. The target is 1.5 ATR and the stop 1.0 ATR from the entry. Backtest (11d holdout): 36.8% of 983 calls hit their target first (about 37.0% by chance). Price data: Gate.io. Not financial advice.",
+    "created": 1798404631,
+    "alternative": false
+  },
+  {
     "id": "ai-BTCUSDT-1798404584",
     "kind": "signal",
     "auto": true,
@@ -3579,24 +3597,6 @@
     "strengthLabel": "Model confidence",
     "body": "AI agent signal on the 15m chart. The target is 1.5 ATR and the stop 1.0 ATR from the entry. Backtest (11d holdout): 36.4% of 1066 calls hit their target first (about 36.6% by chance). Price data: Gate.io. Not financial advice.",
     "created": 1798397835,
-    "alternative": false
-  },
-  {
-    "id": "ai-BNBUSDT-1798397840",
-    "kind": "signal",
-    "auto": true,
-    "label": "AI",
-    "title": "BNB SHORT",
-    "coin": "BNB",
-    "direction": "short",
-    "time": "2026-12-27 18:57 UTC",
-    "price": "471.700",
-    "sl": "472.843",
-    "tp1": "469.986",
-    "strength": "41.7%",
-    "strengthLabel": "Model confidence",
-    "body": "AI agent signal on the 15m chart. The target is 1.5 ATR and the stop 1.0 ATR from the entry. Backtest (11d holdout): 38.1% of 1030 calls hit their target first (about 36.7% by chance). Price data: Gate.io. Not financial advice.",
-    "created": 1798397840,
     "alternative": false
   }
 ]
