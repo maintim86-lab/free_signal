@@ -1,5 +1,23 @@
 [
   {
+    "id": "ai-MAGMAUSDT-1798473050",
+    "kind": "signal",
+    "auto": true,
+    "label": "AI",
+    "title": "MAGMA LONG (weak)",
+    "coin": "MAGMA",
+    "direction": "long",
+    "time": "2026-12-28 15:50 UTC",
+    "price": "0.73184",
+    "sl": "0.70616",
+    "tp1": "0.77036",
+    "strength": "33.2%",
+    "strengthLabel": "Model confidence",
+    "body": "AI agent signal on the 15m chart. The target is 1.5 ATR and the stop 1.0 ATR from the entry. The model saw no clear setup, so this is only the stronger side. Backtest (11d holdout): 38.4% of 1007 calls hit their target first (about 38.7% by chance). Price data: Gate.io. Not financial advice.",
+    "created": 1798473050,
+    "alternative": true
+  },
+  {
     "id": "ai-ETHUSDT-1798472922",
     "kind": "signal",
     "auto": true,
@@ -3579,24 +3597,6 @@
     "strengthLabel": "Model confidence",
     "body": "AI agent signal on the 15m chart. The target is 1.5 ATR and the stop 1.0 ATR from the entry. Backtest (11d holdout): 36.6% of 968 calls hit their target first (about 36.4% by chance). Price data: Gate.io. Not financial advice.",
     "created": 1798465707,
-    "alternative": false
-  },
-  {
-    "id": "ai-SOLUSDT-1798465714",
-    "kind": "signal",
-    "auto": true,
-    "label": "AI",
-    "title": "SOL SHORT",
-    "coin": "SOL",
-    "direction": "short",
-    "time": "2026-12-28 13:48 UTC",
-    "price": "59.010",
-    "sl": "59.243",
-    "tp1": "58.661",
-    "strength": "43.5%",
-    "strengthLabel": "Model confidence",
-    "body": "AI agent signal on the 15m chart. The target is 1.5 ATR and the stop 1.0 ATR from the entry. Backtest (11d holdout): 36.8% of 1092 calls hit their target first (about 36.5% by chance). Price data: Gate.io. Not financial advice.",
-    "created": 1798465714,
     "alternative": false
   }
 ]
