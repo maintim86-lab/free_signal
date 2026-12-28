@@ -1,5 +1,23 @@
 [
   {
+    "id": "ai-MAGMAUSDT-1798474189",
+    "kind": "signal",
+    "auto": true,
+    "label": "AI",
+    "title": "MAGMA SHORT (weak)",
+    "coin": "MAGMA",
+    "direction": "short",
+    "time": "2026-12-28 16:09 UTC",
+    "price": "0.73700",
+    "sl": "0.76569",
+    "tp1": "0.69396",
+    "strength": "33.0%",
+    "strengthLabel": "Model confidence",
+    "body": "AI agent signal on the 15m chart. The target is 1.5 ATR and the stop 1.0 ATR from the entry. The model saw no clear setup, so this is only the stronger side. Backtest (11d holdout): 38.8% of 1003 calls hit their target first (about 38.7% by chance). Price data: Gate.io. Not financial advice.",
+    "created": 1798474189,
+    "alternative": true
+  },
+  {
     "id": "ai-ETHUSDT-1798474133",
     "kind": "signal",
     "auto": true,
@@ -3579,24 +3597,6 @@
     "strengthLabel": "Model confidence",
     "body": "AI agent signal on the 15m chart. The target is 1.5 ATR and the stop 1.0 ATR from the entry. Backtest (11d holdout): 36.2% of 1112 calls hit their target first (about 36.5% by chance). Price data: Gate.io. Not financial advice.",
     "created": 1798466764,
-    "alternative": false
-  },
-  {
-    "id": "ai-BNBUSDT-1798466770",
-    "kind": "signal",
-    "auto": true,
-    "label": "AI",
-    "title": "BNB SHORT",
-    "coin": "BNB",
-    "direction": "short",
-    "time": "2026-12-28 14:06 UTC",
-    "price": "458.300",
-    "sl": "459.775",
-    "tp1": "456.088",
-    "strength": "42.8%",
-    "strengthLabel": "Model confidence",
-    "body": "AI agent signal on the 15m chart. The target is 1.5 ATR and the stop 1.0 ATR from the entry. Backtest (11d holdout): 38.7% of 1047 calls hit their target first (about 36.8% by chance). Price data: Gate.io. Not financial advice.",
-    "created": 1798466770,
     "alternative": false
   }
 ]
