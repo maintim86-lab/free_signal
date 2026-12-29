@@ -1,7 +1,7 @@
 const KIND_LABEL = { signal: 'Signal', blog: 'Blog', update: 'Update' };
 const SIDE = {
-  long: { emoji: '🟢', arrow: '▲', label: 'LONG · BUY' },
-  short: { emoji: '🔴', arrow: '▼', label: 'SHORT · SELL' },
+  long: { emoji: '🟢', arrow: '▲', label: 'BUY' },
+  short: { emoji: '🔴', arrow: '▼', label: 'SELL' },
 };
 const COIN_CACHE = new Map();
 const compactUsd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2 });
@@ -23,6 +23,8 @@ const distance = (price, level) => {
   const to = toNumber(level);
   return from > 0 && to > 0 ? `${to >= from ? '+' : ''}${(((to - from) / from) * 100).toFixed(2)}%` : '';
 };
+// The pair or asset shown as the signal's name, e.g. SOL/USDT, EURUSD or AAPL.
+const pairLabel = (post) => String(post.pair || post.coin || post.title || 'Signal').trim().toUpperCase();
 const signalLabel = (post) => post.label || (post.index ? `Signal #${post.index}` : 'Signal');
 const signalTime = (post) => post.time || new Date(post.created * 1000).toLocaleString();
 
@@ -102,6 +104,7 @@ async function loadCoinAbout(symbol, container) {
 
 // Clicking a signal opens its coin page: the signal's numbers plus live info about the coin.
 function openSignal(post) {
+  if (globalThis.openSignalDetail) { globalThis.openSignalDetail(post); return; }
   const side = SIDE[post.direction];
   const overlay = el('div', 'sheet');
   overlay.setAttribute('role', 'dialog');
@@ -163,26 +166,26 @@ function renderSignal(post, onDelete) {
   const card = el('article', 'post-card post-signal');
   card.tabIndex = 0;
   card.setAttribute('role', 'button');
-  card.setAttribute('aria-label', `Open ${post.title}`);
+  card.setAttribute('aria-label', `Open ${pairLabel(post)} signal`);
   const head = el('div', 'post-head');
   head.append(el('span', 'market-tag', signalLabel(post)));
   const side = SIDE[post.direction];
   if (side) head.append(el('span', `post-dir ${post.direction}`, `${side.emoji} ${side.arrow} ${side.label}`));
   head.append(el('time', 'post-time', signalTime(post)));
   const title = el('div', 'signal-row');
-  title.append(coinLogo(post), el('h3', null, post.title));
+  title.append(coinLogo(post), el('h3', null, pairLabel(post)));
   card.append(head, title);
 
   const levels = el('dl', 'levels');
-  [['Price', post.price || post.entry], ['Probability', withPercent(post.probability)],
-   ['Liq. zone', post.zone], [post.strengthLabel || 'Dominance', post.strength], ['Stop loss', post.sl], ['TP1', post.tp1], ['TP2', post.tp2], ['TP3', post.tp3]].forEach(([label, value]) => {
+  [['Entry', post.price || post.entry], ['TP1', post.tp1], ['TP2', post.tp2], ['TP3', post.tp3], ['Stop loss', post.sl],
+   ['Timeframe', post.timeframe], ['Liq. zone', post.zone], [post.strengthLabel || 'Dominance', post.strength]].forEach(([label, value]) => {
     if (!value) return;
     const box = el('div');
     box.append(el('dt', null, label), el('dd', null, value));
     levels.append(box);
   });
   if (levels.children.length) card.append(levels);
-  card.append(el('p', 'tap-hint', 'Tap to open the coin page'));
+  card.append(el('p', 'tap-hint', 'Tap for the live chart, technical summary and a demo test trade'));
   if (globalThis.attachVotes) globalThis.attachVotes(card, post);
 
   const open = () => openSignal(post);

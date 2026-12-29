@@ -156,7 +156,7 @@
       ? `${usdFormat.format(s.domUsd)} of long positions were liquidated in the last 15 minutes (${pct}% of all liquidations on ${s.symbol}), clustered around ${formatPrice(s.cluster)}. Heavy forced selling can mark a capitulation low, so this is a buy zone. The stop sits just below the lowest liquidation (${formatPrice(s.zoneLow)}).`
       : `${usdFormat.format(s.domUsd)} of short positions were liquidated in the last 15 minutes (${pct}% of all liquidations on ${s.symbol}), clustered around ${formatPrice(s.cluster)}. Heavy forced buying can mark a local top, so this is a sell zone. The stop sits just above the highest liquidation (${formatPrice(s.zoneHigh)}).`;
     return {
-      id: `auto-${s.symbol}-${Math.floor(s.since / 1000)}`, kind: 'signal', auto: true, label: 'Auto', title: `${s.symbol} ${buy ? 'LONG' : 'SHORT'}`,
+      id: `auto-${s.symbol}-${Math.floor(s.since / 1000)}`, kind: 'signal', auto: true, label: 'Liquidation zone', pair: `${s.symbol.replace(/^1000+/, '')}/USDT`, timeframe: '15m', title: `${s.symbol} ${buy ? 'LONG' : 'SHORT'}`,
       coin: s.symbol.replace(/^1000+/, ''), direction: s.direction, time: `Since ${clock}`,
       price: formatPrice(s.entry), sl: formatPrice(s.stop), tp1: formatPrice(s.tp[0]), tp2: formatPrice(s.tp[1]), tp3: formatPrice(s.tp[2]),
       zone: `${formatPrice(s.zoneLow)} – ${formatPrice(s.zoneHigh)}`, strength: `${pct}% · ${usdFormat.format(s.domUsd)}`,

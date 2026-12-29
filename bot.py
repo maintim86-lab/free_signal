@@ -120,7 +120,7 @@ AI_TEMPLATE_JSON = json.dumps(
         "signals": [
             {"coin": "BTC", "timeframe": "1H", "direction": "up", "price": 97000, "confidence": 62.5,
              "suggestion": "LONG", "entry": 97000, "sl": 95500, "tp1": 98500, "tp2": 100000},
-            {"coin": "SOL", "content": "Any ready-made AI signal text goes here."},
+            {"coin": "SOL", "content": "Any ready-made signal text goes here."},
         ]
     },
     indent=2,
@@ -424,7 +424,7 @@ def _percent(value: str) -> str:
 def ai_row_to_text(row: dict) -> str:
     coin = (row.get("coin") or "BTC").upper()
     timeframe = (row.get("timeframe") or "1H").upper()
-    lines = [f"{coin} {timeframe} AI SIGNAL"]
+    lines = [f"{coin} {timeframe} TOP TRADER SIGNAL"]
     if row.get("content", "").strip():
         lines.append(row["content"].strip())
     fields = (
@@ -452,7 +452,7 @@ def build_ai_updates(rows: list[dict]) -> tuple[list[tuple[str, str]], list[str]
             continue
         items.append((text.splitlines()[0], text))
     if sum(len(text) + 2 for _, text in items) > 3800:
-        return [], notes + ["The AI signals come to more than 3800 characters. Split the file."]
+        return [], notes + ["The signals come to more than 3800 characters. Split the file."]
     return items, notes
 
 
@@ -461,8 +461,8 @@ def home_keyboard() -> InlineKeyboardMarkup:
     buttons = [
         [InlineKeyboardButton("Free signals", callback_data="free")],
         [InlineKeyboardButton("Premium signals", callback_data="premium")],
-        [InlineKeyboardButton("AI signals", callback_data="btc")],
-        [InlineKeyboardButton("Agent signals", callback_data="agent")],
+        [InlineKeyboardButton("BTC 1H Top Trader Signal", callback_data="btc")],
+        [InlineKeyboardButton("Top Trader Signals", callback_data="agent")],
         [
             InlineKeyboardButton("Blog", callback_data="blog"),
             InlineKeyboardButton("Updates", callback_data="update"),
@@ -477,16 +477,16 @@ def home_keyboard() -> InlineKeyboardMarkup:
 def admin_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("🤖 Run the agent", callback_data="admin_agent")],
+            [InlineKeyboardButton("📈 Get Top Trader Signals", callback_data="admin_agent")],
             [
                 InlineKeyboardButton("New blog post", callback_data="admin_blog"),
                 InlineKeyboardButton("New update", callback_data="admin_update"),
             ],
             [InlineKeyboardButton("Upload free/premium signals", callback_data="admin_upload")],
-            [InlineKeyboardButton("Upload AI signals", callback_data="admin_ai")],
+            [InlineKeyboardButton("Upload top trader signals", callback_data="admin_ai")],
             [
                 InlineKeyboardButton("Edit/delete posts", callback_data="admin_posts"),
-                InlineKeyboardButton("Clear AI signals", callback_data="admin_ai_clear"),
+                InlineKeyboardButton("Clear uploaded signals", callback_data="admin_ai_clear"),
             ],
             [InlineKeyboardButton("Back to menu", callback_data="home")],
         ]
@@ -565,7 +565,7 @@ async def btc_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     message = update.effective_message
     if message is None:
         return
-    waiting = await message.reply_text("Loading AI signals, one moment...")
+    waiting = await message.reply_text("Loading top trader signals, one moment...")
     text = await asyncio.to_thread(_btc_signal_text)
     await waiting.edit_text(text, reply_markup=home_keyboard())
 
@@ -602,11 +602,11 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     if update.message:
         await update.message.reply_text(
             "Use the buttons to view signals, the blog and updates.\n"
-            "/btc (or the AI signals button) shows the AI signals.\n"
-            "/agent shows the latest AI agent signals; admins can use ✍️ Admin → Run the agent (or /analyze SOL).\n"
+            "/btc (or the BTC button) shows the BTC top trader signal.\n"
+            "/agent shows the latest Top Trader Signals; admins can use ✍️ Admin → Get Top Trader Signals (or /analyze SOL).\n"
             "/stop turns off signal messages, /start turns them back on.\n"
             "/whoami shows your Telegram id and admin status.\n"
-            "Admins: tap ✍️ Admin or send /admin to upload signal and AI signal files, "
+            "Admins: tap ✍️ Admin or send /admin to upload signal and top trader signal files, "
             "add or edit blogs and updates with images, or use /publish_free and /publish_premium <message>."
         )
 
@@ -671,10 +671,10 @@ async def handle_admin_button(update: Update, context: ContextTypes.DEFAULT_TYPE
     elif data == "admin_ai":
         state["awaiting"] = "ai"
         await query.edit_message_text(
-            "Send a .csv or .json file now for the AI signals.\n\n"
+            "Send a .csv or .json file now for the top trader signals.\n\n"
             "Columns: coin, timeframe, direction (up/down), price, confidence, suggestion "
             "(LONG/SHORT/NEUTRAL), entry, sl, tp1, tp2, body. Or use a content column for ready-made text.\n"
-            "The file replaces all AI signals shown to users, and the AI signals button uses it "
+            "The file replaces the uploaded top trader signals shown to users, and the BTC signal button uses it "
             "instead of the live agent until you clear it. Templates are below."
         )
         await context.bot.send_document(chat_id, AI_TEMPLATE_CSV.encode(), filename="ai_signals_template.csv")
@@ -682,13 +682,13 @@ async def handle_admin_button(update: Update, context: ContextTypes.DEFAULT_TYPE
     elif data == "admin_ai_clear":
         clear_ai_signals()
         await query.edit_message_text(
-            "Uploaded AI signals cleared. The AI signals button now uses the live agent again.",
+            "Uploaded signals cleared. The BTC signal button is live again.",
             reply_markup=admin_keyboard(),
         )
     elif data == "admin_agent":
         state["awaiting"] = "agent"
         await query.edit_message_text(
-            "Run the signal agent.\n\nSend a symbol, for example BTC, SOL or ETHUSDT. I will show the progress, "
+            "Get top trader signals.\n\nSend a pair, for example BTC, SOL or ETHUSDT. I will show the progress, "
             "then the signal, and ask whether to post it to the dashboard.\n/cancel to stop."
         )
     elif data.startswith(("apd:", "apa:", "apx:")):
@@ -807,7 +807,7 @@ async def handle_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         return
 
     if query.data == "btc":
-        await query.edit_message_text("Loading AI signals, one moment...")
+        await query.edit_message_text("Loading top trader signals, one moment...")
         text = await asyncio.to_thread(_btc_signal_text)
         await query.edit_message_text(text, reply_markup=home_keyboard())
         return
@@ -915,7 +915,7 @@ async def admin_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
 
 async def admin_document(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """A .csv or .json file from the admin: AI signals if "Upload AI signals" was tapped, else free/premium."""
+    """A .csv or .json file from the admin: AI signals if "Upload top trader signals" was tapped, else free/premium."""
     message = update.effective_message
     if message is None or message.document is None or not is_admin(update.effective_user):
         return
@@ -937,8 +937,8 @@ async def admin_document(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
             if items:
                 replace_ai_signals(items)
             lines = (
-                [f"AI signals updated from {len(items)} row(s). The AI signals button and /btc now show them."]
-                if items else ["No AI signals were updated."]
+                [f"Top trader signals updated from {len(items)} row(s). The BTC signal button and /btc now show them."]
+                if items else ["No signals were updated."]
             )
         else:
             updates, notes = build_signal_updates(rows)
@@ -971,9 +971,9 @@ def _run_agent(symbol: str, timeout: float | None = None, progress=None) -> dict
     try:
         from signal_agent import generate_signal
     except ImportError as exc:
-        raise RuntimeError("The signal agent needs the packages in requirements.txt.") from exc
+        raise RuntimeError("The signal service needs the packages in requirements.txt.") from exc
     if not _run_lock.acquire(timeout=-1 if timeout is None else timeout):  # one agent run at a time
-        raise AgentBusy("The agent is busy with another run. Try again in a minute.")
+        raise AgentBusy("Busy with another request. Try again in a minute.")
     try:
         return generate_signal(symbol, progress=progress)
     finally:
@@ -1147,7 +1147,7 @@ def _run_job(job_id: str, symbol: str, admin: bool = False) -> None:
         return
     except Exception as exc:
         logger.warning("Web agent run failed for %s: %s", symbol, exc)
-        _job_update(job_id, status="error", error=(str(exc)[:300] or "The agent could not run for that pair."))
+        _job_update(job_id, status="error", error=(str(exc)[:300] or "Could not get a signal for that pair."))
         return
     _finish_job(job_id, symbol, signal, cache=not admin)  # an admin's unposted signal is not offered to visitors
 
@@ -1360,10 +1360,10 @@ async def start_agent_run(message, context: ContextTypes.DEFAULT_TYPE, raw_symbo
         return
     lock = _agent_lock_for_loop()
     if lock.locked():
-        await message.reply_text("The agent is busy with another run. Try again in a minute.")
+        await message.reply_text("Busy with another request. Try again in a minute.")
         return
     context.user_data.pop("awaiting", None)
-    status = await message.reply_text(f"Running the agent on {symbol}\nStep 0 of 6: starting...")
+    status = await message.reply_text(f"Loading top trader signal for {symbol}\nStep 0 of 6: starting...")
     loop = asyncio.get_running_loop()
     edits = asyncio.Lock()  # progress edits and the final result are applied one at a time, in order
     state = {"done": False, "last": 0.0}
@@ -1378,7 +1378,7 @@ async def start_agent_run(message, context: ContextTypes.DEFAULT_TYPE, raw_symbo
         if now - state["last"] < 0.8:  # Telegram limits how fast one message can be edited
             return
         state["last"] = now
-        asyncio.run_coroutine_threadsafe(show(f"Running the agent on {symbol}\nStep {step} of {total}: {text}..."), loop)
+        asyncio.run_coroutine_threadsafe(show(f"Loading top trader signal for {symbol}\nStep {step} of {total}: {text}..."), loop)
 
     async with lock:
         try:
@@ -1387,7 +1387,7 @@ async def start_agent_run(message, context: ContextTypes.DEFAULT_TYPE, raw_symbo
             logger.exception("Agent run failed")
             async with edits:
                 state["done"] = True
-                await _edit_quietly(status, f"The agent could not run: {str(exc)[:300]}", reply_markup=_after_agent_keyboard())
+                await _edit_quietly(status, f"Could not get a signal: {str(exc)[:300]}", reply_markup=_after_agent_keyboard())
             return
     async with edits:
         state["done"] = True

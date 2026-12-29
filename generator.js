@@ -26,10 +26,10 @@
     try {
       response = await fetch(`${api}${path}`, options);
     } catch (error) {
-      throw new Error('Could not reach the agent. Please try again in a moment.');
+      throw new Error('Could not reach the signal service. Please try again in a moment.');
     }
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `The agent is unavailable (HTTP ${response.status}).`);
+    if (!response.ok) throw new Error(data.error || `The signal service is unavailable (HTTP ${response.status}).`);
     return data;
   }
   const send = (path, body) => call(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -56,14 +56,14 @@
       }
       showProgress(status);
       if (status.status === 'done') return status;
-      if (status.status === 'error') throw new Error(status.error || 'The agent could not run for that pair.');
-      if (Date.now() - startedAt > MAX_WAIT_MS) throw new Error('The agent is taking too long. Please try again.');
+      if (status.status === 'error') throw new Error(status.error || 'Could not get a signal for that pair.');
+      if (Date.now() - startedAt > MAX_WAIT_MS) throw new Error('This is taking too long. Please try again.');
       await sleep(POLL_MS);
     }
   }
 
   function summary(done) {
-    const parts = ['Posted to the AI agent signals feed.'];
+    const parts = ['Posted to the Top Trader Signals feed.'];
     if (done.broadcast) parts.push(`Sent to ${done.notified} bot user${done.notified === 1 ? '' : 's'}.`);
     else if (done.weak) parts.push('Weak signals are not sent to bot users.');
     else parts.push('Bot users already got a signal for this pair recently.');
@@ -76,8 +76,8 @@
     const card = renderSignal(status.post);
     const box = el('div', 'gen-confirm');
     box.append(el('p', null, status.weak
-      ? 'This is a weak signal (the model saw no clear setup). Post it to the dashboard anyway? It will not be sent to bot users.'
-      : 'Signal ready. Post it to the dashboard? Posting also sends it to our Telegram bot users.'));
+      ? 'This is a weak signal (no clear setup right now). Post it to the dashboard anyway? It will not be sent to bot users.'
+      : 'Top trader signal ready. Post it to the dashboard? Posting also sends it to our Telegram bot users.'));
     const actions = el('div', 'gen-actions');
     const yes = el('button', 'btn', 'Post to dashboard');
     const no = el('button', 'link-btn', 'Discard');
@@ -86,9 +86,9 @@
     actions.append(yes, no);
     box.append(actions);
     result.replaceChildren(card, box);
-    say('Signal generated. Nothing is posted until you confirm.', true);
+    say('Top trader signal ready. Nothing is posted until you confirm.', true);
 
-    no.addEventListener('click', () => { result.replaceChildren(); say('Discarded. Nothing was posted.', true); });
+    no.addEventListener('click', () => { result.replaceChildren(); restoreEmpty(); say('Discarded. Nothing was posted.', true); });
     yes.addEventListener('click', async () => {
       yes.disabled = true;
       no.disabled = true;
@@ -106,20 +106,23 @@
     });
   }
 
+  const emptyNote = result.querySelector('#gen-empty');
+  const restoreEmpty = () => { if (emptyNote && !result.children.length) result.append(emptyNote); };
+
   async function run(pair) {
     if (busy) return;
     busy = true;
     button.disabled = true;
     result.replaceChildren();
-    say('');
+    say(`Loading top trader signal for ${pair.trim().toUpperCase()}…`, true);
     try {
       const start = await send('/generate', { pair });
       if (start.already_posted) {
         result.replaceChildren(renderSignal(start.post));
-        say(`This pair was already posted ${minutes(start.age_seconds)} min ago, so it is on the dashboard. The agent refreshes each pair every 15 minutes.`, true);
+        say(`This pair was already posted ${minutes(start.age_seconds)} min ago, so it is on the dashboard. Each pair refreshes every 15 minutes.`, true);
         return;
       }
-      showProgress({ status: 'queued', message: 'Starting the agent…', elapsed: 0, step: 0, total: 6 });
+      showProgress({ status: 'queued', message: 'Starting…', elapsed: 0, step: 0, total: 6 });
       askToPost(start.job, await track(start.job));
     } catch (error) {
       say(error.message);
@@ -127,6 +130,7 @@
       progress.hidden = true;
       busy = false;
       button.disabled = false;
+      restoreEmpty();
     }
   }
 
@@ -143,5 +147,5 @@
 
   // Tell the visitor straight away if the bot cannot be reached (wrong address, not deployed).
   fetch(`${api}/health`).then((response) => { if (!response.ok) throw new Error('down'); })
-    .catch(() => say('The agent service is not reachable right now. Check the agent-api address on the site.'));
+    .catch(() => say('The signal service is not reachable right now. Check the agent-api address on the site.'));
 })();

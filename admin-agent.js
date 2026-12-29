@@ -1,4 +1,4 @@
-// Run the signal agent from the admin panel: progress, the signal, then post / post + message bot users / discard.
+// Get top trader signals from the admin panel: progress, the signal, then post / post + message bot users / discard.
 // The admin's GitHub token is sent to the bot, which checks that it can write to the repository.
 function createAgentRunner({ api, getToken, getRepo = () => '', input, progress, bar, stage, msg, result, runButton, diag, checkButton }) {
   const POLL_MS = 1000;
@@ -49,14 +49,14 @@ function createAgentRunner({ api, getToken, getRepo = () => '', input, progress,
       }
       showProgress(status);
       if (status.status === 'done') return status;
-      if (status.status === 'error') throw new Error(status.error || 'The agent could not run for that pair.');
-      if (Date.now() - startedAt > MAX_WAIT_MS) throw new Error('The agent is taking too long. Please try again.');
+      if (status.status === 'error') throw new Error(status.error || 'Could not get a signal for that pair.');
+      if (Date.now() - startedAt > MAX_WAIT_MS) throw new Error('This is taking too long. Please try again.');
       await sleep(POLL_MS);
     }
   }
 
   function summary(done, notify) {
-    const parts = ['Posted to the AI agent signals feed.'];
+    const parts = ['Posted to the Top Trader Signals feed.'];
     if (!notify) parts.push('Bot users were not messaged.');
     else if (done.broadcast) parts.push(`Sent to ${done.notified} bot user${done.notified === 1 ? '' : 's'}.`);
     else parts.push('The bot could not message its users right now.');
@@ -66,7 +66,7 @@ function createAgentRunner({ api, getToken, getRepo = () => '', input, progress,
 
   function askToPost(job, status) {
     const box = el('div', 'gen-confirm');
-    box.append(el('p', null, `${status.weak ? 'This is a weak signal (the model saw no clear setup). ' : ''}Post this signal to the dashboard?`));
+    box.append(el('p', null, `${status.weak ? 'This is a weak signal (no clear setup right now). ' : ''}Post this signal to the dashboard?`));
     const actions = el('div', 'gen-actions');
     const make = (label, className) => { const button = el('button', className, label); button.type = 'button'; return button; };
     const dashboard = make('Post to dashboard', 'btn');
@@ -76,7 +76,7 @@ function createAgentRunner({ api, getToken, getRepo = () => '', input, progress,
     all.forEach((button) => actions.append(button));
     box.append(actions);
     result.replaceChildren(renderSignal(status.post), box);
-    say('Signal generated. Nothing is posted until you choose.', true);
+    say('Top trader signal ready. Nothing is posted until you choose.', true);
 
     async function post(notify) {
       all.forEach((button) => { button.disabled = true; });
@@ -103,10 +103,10 @@ function createAgentRunner({ api, getToken, getRepo = () => '', input, progress,
     busy = true;
     runButton.disabled = true;
     result.replaceChildren();
-    say('');
+    say(`Loading top trader signal for ${pair.toUpperCase()}…`, true);
     try {
       const start = await call('/generate', { pair });
-      showProgress({ status: 'queued', message: 'Starting the agent…', elapsed: 0, step: 0, total: 6 });
+      showProgress({ status: 'queued', message: 'Starting…', elapsed: 0, step: 0, total: 6 });
       askToPost(start.job, await track(start.job));
     } catch (error) {
       say(error.message);

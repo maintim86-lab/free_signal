@@ -1,4 +1,4 @@
-"""Saves every signal the agent generates, formats it, and mirrors it to the website.
+"""Saves every signal that is generated, formats it, and mirrors it to the website.
 
 SQLite keeps the full history for the bot. The website reads data/agent-signals.json from your GitHub repo,
 which is updated through the GitHub contents API when GITHUB_TOKEN and GITHUB_REPO are set.
@@ -130,33 +130,48 @@ def _backtest_line(backtest: dict | None) -> str:
     if not backtest:
         return "Backtest: not enough history."
     if backtest.get("hit_rate") is None:
-        return f"Backtest ({backtest['days']}d): the agent made no LONG/SHORT calls."
+        return f"Backtest ({backtest['days']}d): no LONG/SHORT calls were made."
     return (f"Backtest ({backtest['days']}d holdout): {backtest['hit_rate']}% of {backtest['calls']} calls "
             f"hit their target first (about {backtest['chance']}% by chance).")
 
 
+def targets(entry: float, tp: float) -> tuple[float, float, float]:
+    """TP1 is the agent's own target (1.5 ATR from the entry). TP2 and TP3 extend it to 2.5 and 3.5 ATR."""
+    atr = abs(tp - entry) / 1.5
+    sign = 1 if tp >= entry else -1
+    return tp, entry + sign * 2.5 * atr, entry + sign * 3.5 * atr
+
+
+def _pair(symbol: str) -> str:
+    return f"{symbol[:-4]}/USDT" if symbol.endswith("USDT") else symbol
+
+
 def format_text(sig: dict) -> str:
     buy = sig["direction"] == "LONG"
+    tp1, tp2, tp3 = targets(sig["entry"], sig["tp"])
     lines = [
-        f"AI AGENT SIGNAL: {sig['symbol']} ({sig.get('interval', '15m')})",
-        f"Direction  : {'BUY (LONG)' if buy else 'SELL (SHORT)'}" + ("  [weak: no clear setup]" if sig.get("alternative") else ""),
-        f"Confidence : {sig['confidence']:.2f}%",
+        f"TOP TRADER SIGNAL: {_pair(sig['symbol'])}",
+        f"Direction  : {'BUY' if buy else 'SELL'}" + ("  [weak: no clear setup]" if sig.get("alternative") else ""),
+        f"Timeframe  : {sig.get('interval', '15m')}",
         f"Entry      : {_price(sig['entry'])}",
-        f"Take profit: {_price(sig['tp'])}",
+        f"TP1        : {_price(tp1)}",
+        f"TP2        : {_price(tp2)}",
+        f"TP3        : {_price(tp3)}",
         f"Stop loss  : {_price(sig['sl'])}",
+        f"Confidence : {sig['confidence']:.2f}%",
         f"Data       : {sig['source']}" if sig.get("source") else "Data       : n/a",
         _backtest_line(sig.get("backtest")),
-        "Confidence is the model's class probability, not a win rate. Not financial advice.",
+        "Confidence is a strength score, not a win rate. Not financial advice.",
     ]
     return "\n".join(lines)
 
 
 def format_list(rows: list[dict]) -> str:
-    out = ["Latest agent signals"]
+    out = ["Latest Top Trader Signals"]
     for row in rows:
         buy = row["direction"] == "LONG"
         out.append(
-            f"\n{'🟢' if buy else '🔴'} {row['symbol']} {row['direction']}{' (weak)' if row['alternative'] else ''}"
+            f"\n{'🟢' if buy else '🔴'} {_pair(row['symbol'])} {'BUY' if buy else 'SELL'}{' (weak)' if row['alternative'] else ''}"
             f" · {row['confidence']:.1f}% · {_utc(row['created'])}\n"
             f"Entry {_price(row['entry'])} | TP {_price(row['tp'])} | SL {_price(row['sl'])}"
         )
@@ -167,19 +182,20 @@ def to_post(row: dict) -> dict:
     """The website's signal card format (see posts.js)."""
     buy = row["direction"] == "LONG"
     base = row["symbol"][:-4] if row["symbol"].endswith("USDT") else row["symbol"]
+    tp1, tp2, tp3 = targets(row["entry"], row["tp"])
     body = (
-        f"AI agent signal on the {row.get('interval', '15m')} chart. The target is 1.5 ATR and the stop 1.0 ATR "
-        f"from the entry. " + (
-            "The model saw no clear setup, so this is only the stronger side. " if row["alternative"] else ""
-        ) + _backtest_line(row.get("backtest")) + (f" Price data: {row['source']}." if row.get("source") else "") + " Not financial advice."
+        f"Top trader signal on the {row.get('interval', '15m')} chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and "
+        "the stop loss is 1.0 ATR. " + ("No clear setup right now, so this is only the stronger side. " if row["alternative"] else "")
+        + _backtest_line(row.get("backtest")) + (f" Price data: {row['source']}." if row.get("source") else "") + " Not financial advice."
     )
     return {
-        "id": f"ai-{row['symbol']}-{row['created']}", "kind": "signal", "auto": True, "label": "AI",
-        "title": f"{base} {row['direction']}" + (" (weak)" if row["alternative"] else ""),
+        "id": f"ai-{row['symbol']}-{row['created']}", "kind": "signal", "auto": True, "label": "Top Trader",
+        "title": f"{base} {'BUY' if buy else 'SELL'}" + (" (weak)" if row["alternative"] else ""),
+        "pair": _pair(row["symbol"]), "timeframe": row.get("interval", "15m"),
         "coin": base.replace("1000", "", 1) if base.startswith("1000") else base,
         "direction": "long" if buy else "short", "time": _utc(row["created"]),
-        "price": _price(row["entry"]), "sl": _price(row["sl"]), "tp1": _price(row["tp"]),
-        "strength": f"{row['confidence']:.1f}%", "strengthLabel": "Model confidence",
+        "price": _price(row["entry"]), "tp1": _price(tp1), "tp2": _price(tp2), "tp3": _price(tp3), "sl": _price(row["sl"]),
+        "strength": f"{row['confidence']:.1f}%", "strengthLabel": "Confidence",
         "body": body, "created": row["created"], "alternative": row["alternative"],
     }
 
@@ -206,7 +222,7 @@ def mirror_to_github(posts: list[dict], max_items: int = 200) -> bool:
             new_ids = {post["id"] for post in posts}
             merged = (posts + [p for p in existing if p.get("id") not in new_ids])[:max_items]
             body = {
-                "message": "Agent signals",
+                "message": "Top trader signals",
                 "content": base64.b64encode(json.dumps(merged, indent=2).encode()).decode(),
                 "branch": GITHUB_BRANCH,
             }

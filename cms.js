@@ -11,13 +11,13 @@
   const clip = (value, length = 40) => String(value == null ? '' : value).trim().slice(0, length);
 
   function buildSignal(fields, direction, logo, posts, now) {
-    const coin = clip(fields.coin, 12).replace(/^\$/, '').toUpperCase();
+    const coin = clip(fields.coin, 14).replace(/^\$/, '').toUpperCase();
     const used = posts.filter((p) => p.kind === 'signal').map((p) => parseInt(p.index, 10)).filter(Number.isFinite);
     const index = clip(fields.index, 10) || String((used.length ? Math.max(...used) : 0) + 1);
     const time = clip(fields.time) || `${new Date(now).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
     const title = [coin, direction ? direction.toUpperCase() : ''].filter(Boolean).join(' ') || 'Signal';
     return {
-      id: now, kind: 'signal', index, title, body: clip(fields.body, 5000), coin, logo: logo || null, direction, time,
+      id: now, kind: 'signal', index, title, pair: coin, timeframe: clip(fields.timeframe, 4) || '15m', body: clip(fields.body, 5000), coin, logo: logo || null, direction, time,
       price: clip(fields.price), probability: clip(fields.probability), sl: clip(fields.sl),
       tp1: clip(fields.tp1), tp2: clip(fields.tp2), tp3: clip(fields.tp3), image: null, created: Math.floor(now / 1000),
     };
@@ -116,11 +116,11 @@
       </div>
       <div id="cms-main" hidden>
         <div class="panel" id="adm-agent">
-          <h2>🤖 Run the agent</h2>
+          <h2>📈 Get Top Trader Signals</h2>
           <p class="pay-note">Enter a symbol and watch the progress. Then choose whether to post the signal to the dashboard, with or without messaging the bot users.</p>
           <div class="gen-form">
-            <input id="adm-pair" placeholder="BTC, SOL, ETHUSDT…" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Trading pair" />
-            <button class="btn" type="button" id="adm-run">Run</button>
+            <input id="adm-pair" placeholder="Trading pair, e.g. BTC, SOL" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Trading pair" />
+            <button class="btn" type="button" id="adm-run">Get Top Trader Signals</button>
             <button class="btn secondary" type="button" id="adm-check">Check setup</button>
           </div>
           <div class="gen-progress" id="adm-progress" hidden>
@@ -135,7 +135,10 @@
           <h2>Add a signal</h2>
           <p class="pay-note">Every field is optional. Leave the logo empty to use the coin's logo automatically.</p>
           <div class="grid-fields">
-            <label>Coin <input id="sig-coin" placeholder="BTC" maxlength="12" autocapitalize="characters" /></label>
+            <label>Pair / asset <input id="sig-coin" placeholder="BTC/USDT, EURUSD, AAPL" maxlength="14" autocapitalize="characters" /></label>
+            <label>Timeframe
+              <select id="sig-timeframe"><option value="15m">15m</option><option value="5m">5m</option><option value="1h">1h</option><option value="4h">4h</option><option value="1d">1d</option></select>
+            </label>
             <label>Type
               <select id="sig-type"><option value="">Not set</option><option value="long">Long 🟢 ▲ Buy</option><option value="short">Short 🔴 ▼ Sell</option></select>
             </label>
@@ -244,7 +247,7 @@
     });
   }
 
-  const SIGNAL_FIELDS = ['coin', 'index', 'time', 'price', 'probability', 'sl', 'tp1', 'tp2', 'tp3', 'body'];
+  const SIGNAL_FIELDS = ['coin', 'timeframe', 'index', 'time', 'price', 'probability', 'sl', 'tp1', 'tp2', 'tp3', 'body'];
 
   $('#sig-add').addEventListener('click', (event) => busy(event.currentTarget, async () => {
     const fields = Object.fromEntries(SIGNAL_FIELDS.map((key) => [key, $(`#sig-${key}`).value]));

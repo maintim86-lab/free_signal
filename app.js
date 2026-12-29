@@ -390,8 +390,8 @@ async function loadBtcSignal() {
       status.hidden = false;
       status.textContent = enabled
         ? (error || 'Preparing the first signal. This can take a minute.')
-        : (error || 'The BTC signal agent is not running on this server.');
-      stamp.textContent = 'Waiting for the agent';
+        : (error || 'The BTC signal service is not running on this server.');
+      stamp.textContent = 'Waiting for the signal';
       return;
     }
     status.hidden = true;
@@ -505,5 +505,4 @@ if (premiumButton) {
     void address.offsetWidth;
     address.classList.add('flash');
   });
-    }
-    
+}

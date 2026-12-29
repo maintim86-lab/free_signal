@@ -10,18 +10,21 @@
     />
     <link rel="icon" href="logo-mark.png" />
     <!-- Set content to your bot service URL, e.g. https://your-bot.up.railway.app -->
-    <meta name="agent-api" content="https://freesignal-production-f55f987e.up.railway.app" />
+    <meta name="agent-api" content="" />
     <title>Free Signals — Live Markets</title>
-    <link rel="stylesheet" href="styles.css?v=20261226" />
-    <link rel="stylesheet" href="extras.css?v=20261226" />
-    <script src="posts.js?v=20261226" defer></script>
-    <script src="votes.js?v=20261226" defer></script>
-    <script src="admin-agent.js?v=20261226" defer></script>
-    <script src="cms.js?v=20261226" defer></script>
-    <script src="app.js?v=20261226" defer></script>
-    <script src="liquidations.js?v=20261226" defer></script>
-    <script src="agent.js?v=20261226" defer></script>
-    <script src="generator.js?v=20261226" defer></script>
+    <link rel="stylesheet" href="styles.css?v=20261227" />
+    <link rel="stylesheet" href="extras.css?v=20261227" />
+    <script src="posts.js?v=20261227" defer></script>
+    <script src="votes.js?v=20261227" defer></script>
+    <script src="market.js?v=20261227" defer></script>
+    <script src="demo.js?v=20261227" defer></script>
+    <script src="detail.js?v=20261227" defer></script>
+    <script src="admin-agent.js?v=20261227" defer></script>
+    <script src="cms.js?v=20261227" defer></script>
+    <script src="app.js?v=20261227" defer></script>
+    <script src="liquidations.js?v=20261227" defer></script>
+    <script src="agent.js?v=20261227" defer></script>
+    <script src="generator.js?v=20261227" defer></script>
   </head>
   <body>
     <div class="page-shell">
@@ -41,7 +44,9 @@
         <section class="intro" aria-labelledby="page-title">
           <p class="eyebrow"><span class="eyebrow-line"></span>Market dashboard</p>
           <h1 id="page-title">Free<br /><span>signals.</span></h1>
-          <p class="intro-copy">Fresh trade signals from our team, plus live prices for the assets we follow.</p>
+          <img class="hero-logo" src="logo-mark.png" alt="Free Signals logo" />
+          <p class="intro-copy">Get sure Top Trader Signals.</p>
+          <p class="supports">Supports crypto, forex, futures and stocks.</p>
           <div class="hero-actions">
             <a class="mini-btn premium-btn" href="#premium">⭐ Get premium signals</a>
             <a class="mini-btn wa-btn" href="https://whatsapp.com/channel/0029VbEyQL7BFLgODDmv0L2O" target="_blank" rel="noopener noreferrer">💬 WhatsApp channel</a>
@@ -49,11 +54,11 @@
         </section>
 
         <section class="generator" id="generator" aria-labelledby="gen-title">
-          <h2 id="gen-title">Generate an AI signal</h2>
-          <p class="gen-note">Enter a pair and the agent analyses its 15m chart. You will see the signal first and choose whether to post it to the dashboard.</p>
+          <h2 id="gen-title">Get Top Trader Signals</h2>
+          <p class="gen-note">Enter a trading pair for crypto, forex, futures or stocks. You will see the signal first and choose whether to post it to the dashboard.</p>
           <form class="gen-form" id="gen-form" novalidate>
-            <input id="gen-pair" placeholder="BTC, SOL, ETHUSDT…" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Trading pair" />
-            <button class="btn" type="submit" id="gen-go">Generate</button>
+            <input id="gen-pair" placeholder="Trading pair, e.g. BTC, SOL, ETHUSDT" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Trading pair" />
+            <button class="btn" type="submit" id="gen-go">Get Top Trader Signals</button>
           </form>
           <div class="gen-chips" aria-label="Popular pairs">
             <button type="button" data-pair="BTC">BTC</button><button type="button" data-pair="ETH">ETH</button><button type="button" data-pair="SOL">SOL</button><button type="button" data-pair="BNB">BNB</button><button type="button" data-pair="XRP">XRP</button>
@@ -63,16 +68,16 @@
             <p class="gen-stage" id="gen-stage" aria-live="polite"></p>
           </div>
           <p class="form-msg" id="gen-msg" role="status"></p>
-          <div id="gen-result"></div>
+          <div id="gen-result"><p class="muted" id="gen-empty">No signal yet. 'Get Top Trader Signals' to load the latest one enter trading pair.</p></div>
         </section>
 
         <section class="agent" id="agent-section" aria-labelledby="agent-title" hidden>
           <div class="section-heading">
-            <div><h2 id="agent-title">AI agent signals</h2><p>Generated automatically on the 15m chart · every signal is saved</p></div>
+            <div><h2 id="agent-title">Top Trader Signals</h2><p>Get all trading signals inspired by top trader strategies and market analysis. Tap to view the latest signal, entry, take-profit, and stop-loss.</p></div>
           </div>
           <div class="feed" id="agent-list" aria-live="polite"></div>
           <button class="link-btn" type="button" id="agent-more" hidden>Show more</button>
-          <p class="pay-note">The agent is a machine-learning model. Confidence is its class probability, not a win rate. Not financial advice.</p>
+          <p class="pay-note">Signals are based on top trader strategies and market analysis. Confidence shows how strongly a setup matches, not a win rate. Not financial advice.</p>
         </section>
 
         <section class="feed-section" aria-labelledby="feed-title">
@@ -90,9 +95,20 @@
 
         
 
+        <section class="demo" id="demo-section" aria-labelledby="demo-title">
+          <div class="section-heading">
+            <div><h2 id="demo-title">Demo Trades</h2><p>DEMO · test only · virtual money, not real</p></div>
+            <span class="updated" id="demo-balance"></span>
+          </div>
+          <div id="demo-open"></div>
+          <h3 class="liq-sub">Demo History</h3>
+          <div id="demo-history"></div>
+          <button class="link-btn" type="button" id="demo-reset">Reset demo account</button>
+        </section>
+
         <section class="liq" aria-labelledby="liq-title">
           <div class="section-heading">
-            <div><h2 id="liq-title">Auto liquidation signals</h2><p>Live Binance futures liquidations · updates by itself</p></div>
+            <div><h2 id="liq-title">Top Trader Signals: Liquidation Zones</h2><p>Live Binance futures liquidations · updates by itself</p></div>
             <span class="updated" id="liq-updated">Connecting…</span>
           </div>
           <div class="liq-totals">
@@ -208,7 +224,7 @@
 
         <section class="btc-signal" aria-labelledby="btc-title">
           <div class="section-heading">
-            <div><h2 id="btc-title">BTC 1-hour AI signal</h2><p id="btc-updated">Loading…</p></div>
+            <div><h2 id="btc-title">BTC 1-Hour Top Trader Signal</h2><p id="btc-updated">Loading…</p></div>
           </div>
           <article class="insight-card btc-card">
             <p class="muted" id="btc-status">Loading signal…</p>
@@ -225,7 +241,7 @@
               <div class="conf-bar" aria-hidden="true"><span id="btc-conf-fill"></span></div>
               <p class="pay-note" id="btc-backtest" hidden></p>
             </div>
-            <p class="pay-note">Model output is for informational analysis, not financial advice.</p>
+            <p class="pay-note">Market analysis for information only, not financial advice.</p>
           </article>
         </section>
 
