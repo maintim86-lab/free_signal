@@ -1,5 +1,27 @@
 [
   {
+    "id": "ai-MAGMAUSDT-1798652536",
+    "kind": "signal",
+    "auto": true,
+    "label": "Top Trader",
+    "title": "MAGMA BUY",
+    "pair": "MAGMA/USDT",
+    "timeframe": "15m",
+    "coin": "MAGMA",
+    "direction": "long",
+    "time": "2026-12-30 17:42 UTC",
+    "price": "7.438",
+    "tp1": "8.368",
+    "tp2": "8.989",
+    "tp3": "9.609",
+    "sl": "6.817",
+    "strength": "42.3%",
+    "strengthLabel": "Confidence",
+    "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 40.8% of 899 calls hit their target first (about 37.7% by chance). Price data: Gate.io. Not financial advice.",
+    "created": 1798652536,
+    "alternative": false
+  },
+  {
     "id": "ai-SOLUSDT-1798652509",
     "kind": "signal",
     "auto": true,
@@ -4375,28 +4397,6 @@
     "strengthLabel": "Confidence",
     "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 36.9% of 1140 calls hit their target first (about 36.8% by chance). Price data: Gate.io. Not financial advice.",
     "created": 1798643903,
-    "alternative": false
-  },
-  {
-    "id": "ai-BTCUSDT-1798643691",
-    "kind": "signal",
-    "auto": true,
-    "label": "Top Trader",
-    "title": "BTC SELL",
-    "pair": "BTC/USDT",
-    "timeframe": "15m",
-    "coin": "BTC",
-    "direction": "short",
-    "time": "2026-12-30 15:14 UTC",
-    "price": "48937.7",
-    "tp1": "48630.7",
-    "tp2": "48426.1",
-    "tp3": "48221.4",
-    "sl": "49142.4",
-    "strength": "39.2%",
-    "strengthLabel": "Confidence",
-    "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 34.2% of 1000 calls hit their target first (about 36.2% by chance). Price data: Gate.io. Not financial advice.",
-    "created": 1798643691,
     "alternative": false
   }
 ]
