@@ -1,5 +1,27 @@
 [
   {
+    "id": "ai-ETHUSDT-1798678024",
+    "kind": "signal",
+    "auto": true,
+    "label": "Top Trader",
+    "title": "ETH BUY",
+    "pair": "ETH/USDT",
+    "timeframe": "15m",
+    "coin": "ETH",
+    "direction": "long",
+    "time": "2026-12-31 00:47 UTC",
+    "price": "1624.2",
+    "tp1": "1642.9",
+    "tp2": "1655.4",
+    "tp3": "1667.9",
+    "sl": "1611.7",
+    "strength": "40.5%",
+    "strengthLabel": "Confidence",
+    "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 35.3% of 1020 calls hit their target first (about 37.0% by chance). Price data: Gate.io. Not financial advice.",
+    "created": 1798678024,
+    "alternative": false
+  },
+  {
     "id": "ai-ETHUSDT-1798677846",
     "kind": "signal",
     "auto": true,
@@ -4375,28 +4397,6 @@
     "strengthLabel": "Confidence",
     "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 34.5% of 992 calls hit their target first (about 36.4% by chance). Price data: Gate.io. Not financial advice.",
     "created": 1798667679,
-    "alternative": false
-  },
-  {
-    "id": "ai-ETHUSDT-1798667688",
-    "kind": "signal",
-    "auto": true,
-    "label": "Top Trader",
-    "title": "ETH BUY",
-    "pair": "ETH/USDT",
-    "timeframe": "15m",
-    "coin": "ETH",
-    "direction": "long",
-    "time": "2026-12-30 21:54 UTC",
-    "price": "1569.5",
-    "tp1": "1579.3",
-    "tp2": "1585.9",
-    "tp3": "1592.5",
-    "sl": "1562.9",
-    "strength": "40.1%",
-    "strengthLabel": "Confidence",
-    "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 36.3% of 1021 calls hit their target first (about 37.1% by chance). Price data: Gate.io. Not financial advice.",
-    "created": 1798667688,
     "alternative": false
   }
 ]
