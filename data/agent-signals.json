@@ -1,5 +1,27 @@
 [
   {
+    "id": "ai-BTCUSDT-1798691676",
+    "kind": "signal",
+    "auto": true,
+    "label": "Top Trader",
+    "title": "BTC BUY (weak)",
+    "pair": "BTC/USDT",
+    "timeframe": "15m",
+    "coin": "BTC",
+    "direction": "long",
+    "time": "2026-12-31 04:34 UTC",
+    "price": "51213.3",
+    "tp1": "51607.8",
+    "tp2": "51870.8",
+    "tp3": "52133.8",
+    "sl": "50950.3",
+    "strength": "32.4%",
+    "strengthLabel": "Confidence",
+    "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. No clear setup right now, so this is only the stronger side. Backtest (11d holdout): 34.5% of 998 calls hit their target first (about 36.6% by chance). Price data: Gate.io. Not financial advice.",
+    "created": 1798691676,
+    "alternative": true
+  },
+  {
     "id": "ai-ETHUSDT-1798691642",
     "kind": "signal",
     "auto": true,
@@ -4375,28 +4397,6 @@
     "strengthLabel": "Confidence",
     "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 36.6% of 1036 calls hit their target first (about 37.0% by chance). Price data: Gate.io. Not financial advice.",
     "created": 1798676619,
-    "alternative": false
-  },
-  {
-    "id": "ai-SOLUSDT-1798676625",
-    "kind": "signal",
-    "auto": true,
-    "label": "Top Trader",
-    "title": "SOL BUY",
-    "pair": "SOL/USDT",
-    "timeframe": "15m",
-    "coin": "SOL",
-    "direction": "long",
-    "time": "2026-12-31 00:23 UTC",
-    "price": "60.600",
-    "tp1": "61.240",
-    "tp2": "61.666",
-    "tp3": "62.093",
-    "sl": "60.174",
-    "strength": "35.3%",
-    "strengthLabel": "Confidence",
-    "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 35.1% of 1112 calls hit their target first (about 36.4% by chance). Price data: Gate.io. Not financial advice.",
-    "created": 1798676625,
     "alternative": false
   }
 ]
