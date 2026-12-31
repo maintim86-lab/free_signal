@@ -1,5 +1,27 @@
 [
   {
+    "id": "ai-XRPUSDT-1798681144",
+    "kind": "signal",
+    "auto": true,
+    "label": "Top Trader",
+    "title": "XRP SELL",
+    "pair": "XRP/USDT",
+    "timeframe": "15m",
+    "coin": "XRP",
+    "direction": "short",
+    "time": "2026-12-31 01:39 UTC",
+    "price": "0.76970",
+    "tp1": "0.76266",
+    "tp2": "0.75797",
+    "tp3": "0.75327",
+    "sl": "0.77439",
+    "strength": "34.7%",
+    "strengthLabel": "Confidence",
+    "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 37.7% of 1136 calls hit their target first (about 36.8% by chance). Price data: Gate.io. Not financial advice.",
+    "created": 1798681144,
+    "alternative": false
+  },
+  {
     "id": "ai-SOLUSDT-1798680972",
     "kind": "signal",
     "auto": true,
@@ -4375,28 +4397,6 @@
     "strengthLabel": "Confidence",
     "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 35.0% of 1007 calls hit their target first (about 36.4% by chance). Price data: Gate.io. Not financial advice.",
     "created": 1798668986,
-    "alternative": false
-  },
-  {
-    "id": "ai-ETHUSDT-1798668992",
-    "kind": "signal",
-    "auto": true,
-    "label": "Top Trader",
-    "title": "ETH BUY",
-    "pair": "ETH/USDT",
-    "timeframe": "15m",
-    "coin": "ETH",
-    "direction": "long",
-    "time": "2026-12-30 22:16 UTC",
-    "price": "1589.3",
-    "tp1": "1602.6",
-    "tp2": "1611.5",
-    "tp3": "1620.5",
-    "sl": "1580.3",
-    "strength": "43.7%",
-    "strengthLabel": "Confidence",
-    "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 36.1% of 1030 calls hit their target first (about 37.0% by chance). Price data: Gate.io. Not financial advice.",
-    "created": 1798668992,
     "alternative": false
   }
 ]
