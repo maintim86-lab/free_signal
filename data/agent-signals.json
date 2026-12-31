@@ -1,5 +1,27 @@
 [
   {
+    "id": "ai-XRPUSDT-1798683039",
+    "kind": "signal",
+    "auto": true,
+    "label": "Top Trader",
+    "title": "XRP SELL",
+    "pair": "XRP/USDT",
+    "timeframe": "15m",
+    "coin": "XRP",
+    "direction": "short",
+    "time": "2026-12-31 02:10 UTC",
+    "price": "0.76770",
+    "tp1": "0.76043",
+    "tp2": "0.75557",
+    "tp3": "0.75072",
+    "sl": "0.77255",
+    "strength": "35.0%",
+    "strengthLabel": "Confidence",
+    "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 38.4% of 1138 calls hit their target first (about 36.8% by chance). Price data: Gate.io. Not financial advice.",
+    "created": 1798683039,
+    "alternative": false
+  },
+  {
     "id": "ai-XRPUSDT-1798682876",
     "kind": "signal",
     "auto": true,
@@ -4375,28 +4397,6 @@
     "strengthLabel": "Confidence",
     "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 36.6% of 1106 calls hit their target first (about 37.5% by chance). Price data: Gate.io. Not financial advice.",
     "created": 1798669523,
-    "alternative": false
-  },
-  {
-    "id": "ai-XRPUSDT-1798669530",
-    "kind": "signal",
-    "auto": true,
-    "label": "Top Trader",
-    "title": "XRP BUY",
-    "pair": "XRP/USDT",
-    "timeframe": "15m",
-    "coin": "XRP",
-    "direction": "long",
-    "time": "2026-12-30 22:25 UTC",
-    "price": "0.75470",
-    "tp1": "0.76055",
-    "tp2": "0.76445",
-    "tp3": "0.76835",
-    "sl": "0.75080",
-    "strength": "37.4%",
-    "strengthLabel": "Confidence",
-    "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 37.5% of 1139 calls hit their target first (about 37.0% by chance). Price data: Gate.io. Not financial advice.",
-    "created": 1798669530,
     "alternative": false
   }
 ]
