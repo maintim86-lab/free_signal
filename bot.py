@@ -13,6 +13,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import Forbidden, RetryAfter, TelegramError
@@ -70,7 +71,19 @@ AGENT_SCAN_MINUTES = max(5, int(os.getenv("AGENT_SCAN_MINUTES", "15")))
 AGENT_AUTOSCAN = os.getenv("AGENT_AUTOSCAN", "1") != "0"
 AGENT_CHAT_ID = os.getenv("AGENT_CHAT_ID", "").strip()
 _agent_lock: asyncio.Lock | None = None
-WEB_ORIGINS = tuple(o.strip().rstrip("/") for o in os.getenv("SITE_ORIGIN", "*").split(",") if o.strip()) or ("*",)
+def _parse_origins(raw: str) -> tuple[str, ...]:
+    """Turn SITE_ORIGIN into the form browsers send: scheme://host, with no path or trailing slash."""
+    origins = []
+    for value in (v.strip() for v in raw.split(",")):
+        if value and value != "*":
+            parts = urlsplit(value if "://" in value else f"https://{value}")
+            value = f"{parts.scheme}://{parts.netloc}".lower()
+        if value:
+            origins.append(value)
+    return tuple(origins) or ("*",)
+
+
+WEB_ORIGINS = _parse_origins(os.getenv("SITE_ORIGIN", "*"))
 WEB_RUNS_PER_IP = int(os.getenv("WEB_RUNS_PER_IP_HOUR", "5"))
 WEB_RUNS_PER_HOUR = int(os.getenv("WEB_RUNS_PER_HOUR", "20"))
 WEB_CACHE_SECONDS = int(os.getenv("WEB_CACHE_MINUTES", "15")) * 60
