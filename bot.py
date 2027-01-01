@@ -1037,6 +1037,9 @@ def _allow_web_run(ip: str, now: float) -> bool:
 # ---- website requests: generate (with progress) -> the visitor confirms -> publish
 WEB_JOB_TTL = 30 * 60
 WEB_MAX_QUEUE = 3
+DAILY_LIMIT = int(os.getenv("DAILY_SIGNAL_LIMIT", "3"))  # signal requests per visitor per 24 hours; admins are unlimited
+DAILY_LIMIT_IP = int(os.getenv("DAILY_SIGNAL_LIMIT_IP", "15"))  # looser cap per network address
+_CLIENT_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 VOTE_LIMIT_PER_IP = int(os.getenv("VOTES_PER_IP_HOUR", "120"))
 _jobs: dict[str, dict] = {}
 _jobs_lock = threading.Lock()
@@ -1121,10 +1124,10 @@ def _job_update(job_id: str, **fields) -> None:
             _jobs[job_id].update(fields)
 
 
-def _new_job(symbol: str, now: float) -> str:
+def _new_job(symbol: str, now: float, rid: int | None = None) -> str:
     job_id = secrets.token_urlsafe(8)
     _jobs[job_id] = {"symbol": symbol, "status": "queued", "step": 0, "total": 6, "message": "Waiting for another run to finish...",
-                     "created": now, "signal": None, "post": None, "weak": False, "posted": False, "result": None, "error": None}
+                     "created": now, "signal": None, "post": None, "weak": False, "posted": False, "result": None, "error": None, "rid": rid}
     return job_id
 
 
@@ -1136,6 +1139,12 @@ def _finish_job(job_id: str, symbol: str, signal: dict, cache: bool = True) -> N
                 post=agent_store.to_post(row), weak=bool(signal["alternative"]))
 
 
+def _refund_job(job_id: str) -> None:
+    with _jobs_lock:
+        rid = (_jobs.get(job_id) or {}).get("rid")
+    agent_store.refund_request(rid)
+
+
 def _run_job(job_id: str, symbol: str, admin: bool = False) -> None:
     def progress(step: int, total: int, message: str) -> None:
         _job_update(job_id, status="running", step=step, total=total, message=message)
@@ -1144,10 +1153,12 @@ def _run_job(job_id: str, symbol: str, admin: bool = False) -> None:
         signal = _run_agent(symbol, timeout=180, progress=progress)
     except AgentBusy as exc:
         _job_update(job_id, status="error", error=str(exc))
+        _refund_job(job_id)
         return
     except Exception as exc:
         logger.warning("Web agent run failed for %s: %s", symbol, exc)
         _job_update(job_id, status="error", error=(str(exc)[:300] or "Could not get a signal for that pair."))
+        _refund_job(job_id)
         return
     _finish_job(job_id, symbol, signal, cache=not admin)  # an admin's unposted signal is not offered to visitors
 
@@ -1164,12 +1175,18 @@ def _allow_web_run(ip: str, now: float) -> bool:
         return allowed
 
 
-def web_start(pair: str, ip: str, admin: bool = False) -> tuple[int, dict]:
+def web_start(pair: str, ip: str, admin: bool = False, client: str = "") -> tuple[int, dict]:
     """A visitor entered a pair: start the agent in the background and return a job id to poll."""
     symbol = agent_store.clean_pair(pair)
     if not symbol:
         return 400, {"error": "Enter a pair like BTC, SOL or ETHUSDT."}
     now = time.time()
+    rid = None
+    if not admin:  # visitors get DAILY_LIMIT signals per 24 hours; after that they are sent to the premium page
+        who = client if _CLIENT_ID.match(client or "") else f"ip:{ip}"
+        if not agent_store.allow_request(who, ip, DAILY_LIMIT, DAILY_LIMIT_IP, now):
+            return 429, {"error": "limit", "limit": True, "redirect": "premium.html"}
+        rid = agent_store.record_request(who, ip, now)
     posted = None if admin else agent_store.latest_for_symbol(symbol, WEB_CACHE_SECONDS)
     if posted:  # already on the dashboard from the last 15 minutes
         return 200, {"already_posted": True, "age_seconds": int(now - posted["created"]), "post": agent_store.to_post(posted)}
@@ -1187,11 +1204,13 @@ def web_start(pair: str, ip: str, admin: bool = False) -> tuple[int, dict]:
         _finish_job(job_id, symbol, reuse, cache=False)
         return 202, {"job": job_id}
     if not admin and not _allow_web_run(ip, now):
+        agent_store.refund_request(rid)
         return 429, {"error": "Too many requests. Please try again later."}
     with _jobs_lock:
         if sum(1 for j in _jobs.values() if j["status"] in ("queued", "running")) >= WEB_MAX_QUEUE:
-            return 503, {"error": "The agent is busy right now. Please try again in a minute."}
-        job_id = _new_job(symbol, now)
+            agent_store.refund_request(rid)
+            return 503, {"error": "The signal service is busy right now. Please try again in a minute."}
+        job_id = _new_job(symbol, now, rid)
     threading.Thread(target=_run_job, args=(job_id, symbol, admin), name=f"agent-{symbol}", daemon=True).start()
     return 202, {"job": job_id}
 
@@ -1300,7 +1319,7 @@ def _log_setup_checks() -> None:
 def web_routes() -> dict:
     """What the website may ask the bot to do (see agent_api.py)."""
     return {
-        ("POST", "/generate"): lambda params, ip: _with_admin(params, ip, lambda admin: web_start(str(params.get("pair", "")), ip, admin)),
+        ("POST", "/generate"): lambda params, ip: _with_admin(params, ip, lambda admin: web_start(str(params.get("pair", "")), ip, admin, str(params.get("client", "")))),
         ("GET", "/status"): lambda params, ip: web_status(str(params.get("id", ""))),
         ("POST", "/publish"): lambda params, ip: _with_admin(params, ip, lambda admin: web_publish(str(params.get("job", "")), ip, admin, params.get("notify"))),
         ("GET", "/votes"): lambda params, ip: web_votes(params.get("ids", "")),

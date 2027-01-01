@@ -2,10 +2,23 @@
   const section = document.querySelector('#generator');
   if (!section) return;
   const meta = document.querySelector('meta[name="agent-api"]');
-  const api = ((meta && meta.content) || '').trim().replace(/\/$/, '');
+  // a bot address typed without https:// still works
+  const api = (() => { let v = String((meta && meta.content) || '').trim().replace(/\/+$/, ''); if (v && !/^https?:\/\//i.test(v)) v = `https://${v}`; return v; })();
   if (!api) { section.hidden = true; return; } // the site is not connected to the bot yet
 
   const POLL_MS = 1000;
+
+  // An anonymous id kept in this browser; the daily limit is counted per id (and per network address) on the server.
+  function clientId() {
+    try {
+      let id = JSON.parse(localStorage.getItem('fs_voter'));
+      if (!id) {
+        id = (globalThis.crypto && crypto.randomUUID) ? crypto.randomUUID() : `${Date.now()}${Math.random().toString(16).slice(2)}`;
+        localStorage.setItem('fs_voter', JSON.stringify(id));
+      }
+      return String(id);
+    } catch (error) { return ''; }
+  }
   const MAX_WAIT_MS = 5 * 60 * 1000;
   const form = section.querySelector('#gen-form');
   const input = section.querySelector('#gen-pair');
@@ -29,7 +42,11 @@
       throw new Error('Could not reach the signal service. Please try again in a moment.');
     }
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `The signal service is unavailable (HTTP ${response.status}).`);
+    if (!response.ok) {
+      const failure = new Error(data.error || `The signal service is unavailable (HTTP ${response.status}).`);
+      failure.limit = Boolean(data.limit);
+      throw failure;
+    }
     return data;
   }
   const send = (path, body) => call(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -116,7 +133,7 @@
     result.replaceChildren();
     say(`Loading top trader signal for ${pair.trim().toUpperCase()}…`, true);
     try {
-      const start = await send('/generate', { pair });
+      const start = await send('/generate', { pair, client: clientId() });
       if (start.already_posted) {
         result.replaceChildren(renderSignal(start.post));
         say(`This pair was already posted ${minutes(start.age_seconds)} min ago, so it is on the dashboard. Each pair refreshes every 15 minutes.`, true);
@@ -125,6 +142,7 @@
       showProgress({ status: 'queued', message: 'Starting…', elapsed: 0, step: 0, total: 6 });
       askToPost(start.job, await track(start.job));
     } catch (error) {
+      if (error.limit) { location.href = 'premium.html?from=limit'; return; } // daily limit reached: straight to the premium page
       say(error.message);
     } finally {
       progress.hidden = true;

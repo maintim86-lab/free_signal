@@ -178,9 +178,11 @@
 
     const chartCard = el('div', 'panel');
     const live = el('p', 'chart-live', '');
+    const reload = el('button', 'link-btn', 'Refresh price');
+    reload.type = 'button';
     const status = el('p', 'muted', 'Loading live chart…');
     const host = el('div', 'chart-host');
-    chartCard.append(el('h3', null, 'Live chart'), live, status, host);
+    chartCard.append(el('h3', null, 'Live chart'), live, reload, status, host);
 
     const summaryCard = el('div', 'panel');
     const summary = el('ul', 'diag');
@@ -194,6 +196,9 @@
       body.append(about);
       loadCoinAbout(post.coin, about);
     }
+    const bottomBack = el('button', 'btn secondary', '← Back to signals');
+    bottomBack.type = 'button';
+    body.append(bottomBack);
     body.append(el('p', 'pay-note', 'Signals are based on market analysis and top trader strategies. For information only, not financial advice. Demo trades use virtual money.'));
 
     let candles = [];
@@ -222,7 +227,7 @@
       );
     }
 
-    async function refresh() {
+    async function refresh(manual = false) {
       try {
         const recent = await Market.candles(pair, timeframe, 3);
         recent.forEach((c) => {
@@ -231,7 +236,9 @@
           else if (c.time > last.time) candles.push(c);
         });
         if (charts && !closed) { charts.updateLast(candles); paintSummary(); }
-      } catch (error) { /* try again on the next tick */ }
+      } catch (error) {
+        if (manual) live.textContent = 'Could not refresh the price right now. Try again in a moment.';
+      }
     }
 
     async function start() {
@@ -249,7 +256,7 @@
       charts = buildCharts(host, post, sr.support, sr.resistance);
       charts.setAll(candles);
       paintSummary();
-      timer = setInterval(refresh, 4000);
+      timer = setInterval(() => refresh(), 4000);
     }
 
     function close() {
@@ -267,7 +274,17 @@
     const onKey = (event) => { if (event.key === 'Escape') close(); };
     const onPop = () => { pushed = false; close(); };
 
-    back.addEventListener('click', close);
+    const floatBack = el('button', 'float-back', '← Back');
+    floatBack.type = 'button';
+    screen.append(floatBack);
+    [back, floatBack, bottomBack].forEach((button) => button.addEventListener('click', close));
+    reload.addEventListener('click', async () => {
+      reload.disabled = true;
+      reload.textContent = 'Refreshing…';
+      await refresh(true);
+      reload.disabled = false;
+      reload.textContent = 'Refresh price';
+    });
     document.addEventListener('keydown', onKey);
     window.addEventListener('popstate', onPop);
     try { history.pushState({ signalDetail: true }, ''); pushed = true; } catch (error) { /* no history */ }

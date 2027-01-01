@@ -1,10 +1,16 @@
 // Market data, indicators and the technical summary used by the signal detail screen and the demo trades.
 const Market = (() => {
   const BINANCE = 'https://api.binance.com/api/v3';
+  const MEXC = 'https://api.mexc.com/api/v3';
+  const BYBIT = 'https://api.bybit.com/v5/market';
+  const GATE = 'https://api.gateio.ws/api/v4/spot';
   const COINBASE = 'https://api.exchange.coinbase.com';
   const GRANULARITY = { '1m': 60, '5m': 300, '15m': 900, '1h': 3600, '4h': 21600, '1d': 86400 }; // Coinbase has no 4h: 6h is used
   const TIMEFRAMES = Object.keys(GRANULARITY);
-  let preferred = 'binance';
+  const BYBIT_TF = { '1m': '1', '5m': '5', '15m': '15', '1h': '60', '4h': '240', '1d': 'D' };
+  const SOURCES = ['binance', 'bybit', 'gate', 'mexc', 'coinbase'];
+  const NAMES = { binance: 'Binance', bybit: 'Bybit', gate: 'Gate.io', mexc: 'MEXC', coinbase: 'Coinbase' };
+  const worked = {}; // pair -> the source that answered last time, tried first next time
 
   const normalizeTf = (value) => { const tf = String(value || '').trim().toLowerCase(); return TIMEFRAMES.includes(tf) ? tf : '15m'; };
 
@@ -19,42 +25,66 @@ const Market = (() => {
     return /^[A-Z0-9]{2,10}$/.test(base) && /^[A-Z]{3,4}$/.test(quote || 'USDT') ? { base, quote: quote || 'USDT' } : null;
   }
 
-  async function getJson(url) {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response.json();
+  // Every request has a time limit, so one stalled connection can never freeze the live updates.
+  async function getJson(url, ms = 7000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ms);
+    try {
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return await response.json();
+    } finally { clearTimeout(timer); }
   }
 
-  async function candles(pair, timeframe = '15m', limit = 500) {
-    const tf = normalizeTf(timeframe);
-    const order = preferred === 'coinbase' ? ['coinbase', 'binance'] : ['binance', 'coinbase'];
-    let failure;
-    for (const name of order) {
-      try {
-        const rows = name === 'binance'
-          ? (await getJson(`${BINANCE}/klines?symbol=${pair.base}${pair.quote}&interval=${tf}&limit=${limit}`))
-            .map((r) => ({ time: Math.floor(r[0] / 1000), open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5] }))
-          : (await getJson(`${COINBASE}/products/${pair.base}-USD/candles?granularity=${GRANULARITY[tf]}`))
-            .map((r) => ({ time: r[0], low: r[1], high: r[2], open: r[3], close: r[4], volume: r[5] })).sort((a, b) => a.time - b.time);
-        if (rows.length) { preferred = name; return rows; }
-      } catch (error) { failure = error; }
+  const binanceRow = (r) => ({ time: Math.floor(r[0] / 1000), open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5] });
+
+  const adapters = {
+    binance: {
+      price: async (p) => +(await getJson(`${BINANCE}/ticker/price?symbol=${p.base}${p.quote}`)).price,
+      candles: async (p, tf, n) => (await getJson(`${BINANCE}/klines?symbol=${p.base}${p.quote}&interval=${tf}&limit=${n}`)).map(binanceRow),
+    },
+    mexc: {
+      price: async (p) => +(await getJson(`${MEXC}/ticker/price?symbol=${p.base}${p.quote}`)).price,
+      candles: async (p, tf, n) => (await getJson(`${MEXC}/klines?symbol=${p.base}${p.quote}&interval=${tf === '1h' ? '60m' : tf}&limit=${n}`)).map(binanceRow),
+    },
+    bybit: {
+      price: async (p) => +(await getJson(`${BYBIT}/tickers?category=spot&symbol=${p.base}${p.quote}`)).result.list[0].lastPrice,
+      candles: async (p, tf, n) => (await getJson(`${BYBIT}/kline?category=spot&symbol=${p.base}${p.quote}&interval=${BYBIT_TF[tf]}&limit=${n}`))
+        .result.list.map(binanceRow).sort((a, b) => a.time - b.time),
+    },
+    gate: {
+      price: async (p) => +(await getJson(`${GATE}/tickers?currency_pair=${p.base}_${p.quote}`))[0].last,
+      // [time, quote volume, close, high, low, open, base volume]
+      candles: async (p, tf, n) => (await getJson(`${GATE}/candlesticks?currency_pair=${p.base}_${p.quote}&interval=${tf}&limit=${n}`))
+        .map((r) => ({ time: +r[0], close: +r[2], high: +r[3], low: +r[4], open: +r[5], volume: +r[6] })),
+    },
+    coinbase: {
+      price: async (p) => +(await getJson(`${COINBASE}/products/${p.base}-USD/ticker`)).price,
+      candles: async (p, tf) => (await getJson(`${COINBASE}/products/${p.base}-USD/candles?granularity=${GRANULARITY[tf]}`))
+        .map((r) => ({ time: r[0], low: r[1], high: r[2], open: r[3], close: r[4], volume: r[5] })).sort((a, b) => a.time - b.time),
+    },
+  };
+
+  // Ask the source that worked last time first, then the others at the same time; the first good answer wins.
+  async function ask(kind, pair, valid, ...args) {
+    const key = `${pair.base}${pair.quote}`;
+    const attempt = async (name) => {
+      const value = await adapters[name][kind](pair, ...args);
+      if (!valid(value)) throw new Error('empty');
+      worked[key] = name;
+      return value;
+    };
+    const first = worked[key];
+    if (first) { try { return await attempt(first); } catch (error) { /* fall through to the others */ } }
+    const rest = SOURCES.filter((name) => name !== first);
+    try { return await Promise.any(rest.map(attempt)); } catch (error) {
+      throw new Error(`No live ${kind === 'price' ? 'price' : 'chart data'} for ${pair.base}/${pair.quote} (tried ${SOURCES.map((n) => NAMES[n]).join(', ')}).`);
     }
-    throw failure || new Error('No market data');
   }
 
-  async function price(pair) {
-    const order = preferred === 'coinbase' ? ['coinbase', 'binance'] : ['binance', 'coinbase'];
-    let failure;
-    for (const name of order) {
-      try {
-        const data = name === 'binance'
-          ? await getJson(`${BINANCE}/ticker/price?symbol=${pair.base}${pair.quote}`)
-          : await getJson(`${COINBASE}/products/${pair.base}-USD/ticker`);
-        if (+data.price > 0) { preferred = name; return +data.price; }
-      } catch (error) { failure = error; }
-    }
-    throw failure || new Error('No price');
-  }
+  const candles = (pair, timeframe = '15m', limit = 500) => ask('candles', pair, (rows) => Array.isArray(rows) && rows.length > 0, normalizeTf(timeframe), limit);
+  const price = (pair) => ask('price', pair, (value) => Number.isFinite(value) && value > 0);
+  const sourceFor = (pair) => NAMES[worked[`${pair.base}${pair.quote}`]] || '';
 
   // ---- indicators (arrays line up with the candles; null while there is not enough history)
   function ema(values, period) {
@@ -158,5 +188,5 @@ const Market = (() => {
     };
   }
 
-  return { parsePair, normalizeTf, candles, price, ema, rsi, macd, levels, summarize, fmt };
+  return { parsePair, normalizeTf, candles, price, sourceFor, ema, rsi, macd, levels, summarize, fmt };
 })();

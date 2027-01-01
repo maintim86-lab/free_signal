@@ -58,6 +58,15 @@ def init_table(db_path: Path = DATABASE_PATH) -> None:
             )"""
         )
         connection.execute(
+            """CREATE TABLE IF NOT EXISTS request_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                who TEXT NOT NULL,
+                ip TEXT NOT NULL,
+                ts INTEGER NOT NULL
+            )"""
+        )
+        connection.execute("CREATE INDEX IF NOT EXISTS request_log_who ON request_log (who, ts)")
+        connection.execute(
             """CREATE TABLE IF NOT EXISTS votes (
                 signal_id TEXT NOT NULL,
                 voter TEXT NOT NULL,
@@ -301,3 +310,32 @@ def vote_counts(ids: list[str], db_path: Path = DATABASE_PATH) -> dict[str, dict
         ):
             counts[signal_id]["up" if vote > 0 else "down"] = total
     return counts
+
+
+# ---------------------------------------------------------------- daily limit on signal requests
+DAY = 86400
+
+
+def allow_request(who: str, ip: str, limit: int, ip_limit: int, now: float | None = None, db_path: Path = DATABASE_PATH) -> bool:
+    """True while this visitor has made fewer than `limit` requests in the last 24 hours.
+    `ip_limit` is a looser cap per network address, so clearing the browser's storage does not give unlimited tries."""
+    since = int(now or time.time()) - DAY
+    with sqlite3.connect(db_path) as connection:
+        mine = connection.execute("SELECT COUNT(*) FROM request_log WHERE who = ? AND ts > ?", (who, since)).fetchone()[0]
+        network = connection.execute("SELECT COUNT(*) FROM request_log WHERE ip = ? AND ts > ?", (ip, since)).fetchone()[0]
+    return mine < limit and network < ip_limit
+
+
+def record_request(who: str, ip: str, now: float | None = None, db_path: Path = DATABASE_PATH) -> int:
+    stamp = int(now or time.time())
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("DELETE FROM request_log WHERE ts < ?", (stamp - 3 * DAY,))
+        return int(connection.execute("INSERT INTO request_log (who, ip, ts) VALUES (?, ?, ?)", (who, ip, stamp)).lastrowid)
+
+
+def refund_request(request_id: int | None, db_path: Path = DATABASE_PATH) -> None:
+    """A request that produced no signal (an error, or the service was busy) does not count against the visitor."""
+    if request_id is None:
+        return
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("DELETE FROM request_log WHERE id = ?", (request_id,))

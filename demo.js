@@ -24,9 +24,9 @@ const Demo = (() => {
     return exitFor(p, isLong(p) ? high : low);
   }
 
-  function resolveFromCandles(p, rows) {
+  function resolveFromCandles(p, rows, step = 900) {
     for (const c of rows) {
-      if (c.time + 900 <= p.openedAt) continue;
+      if (c.time + step <= p.openedAt) continue;
       const out = exitInRange(p, c.low, c.high);
       if (out) return out;
     }
@@ -51,7 +51,7 @@ const Demo = (() => {
     setTimeout(() => note.remove(), 8000);
   }
 
-  function open(post, pair, label, { amount, leverage, target }) {
+  function open(post, pair, label, { amount, leverage, target, livePrice }) {
     const entry = Number(post.price || post.entry);
     const sl = Number(post.sl);
     const tp = Number(post[`tp${target}`]);
@@ -64,10 +64,15 @@ const Demo = (() => {
     if (!LEVERAGE.includes(leverage)) return { error: 'Choose a leverage.' };
     if (amount > account.balance) return { error: `Not enough demo balance (${money(account.balance)}).` };
     const notional = amount * leverage;
+    const now = Math.floor(Date.now() / 1000);
     const position = {
       id: String(Date.now()), signalId: String(post.id), pair: label, base: pair.base, quote: pair.quote, direction: post.direction,
-      entry, tp, tpLabel: `TP${target}`, sl, amount, leverage, notional, units: notional / entry, openedAt: Math.floor(Date.now() / 1000), last: entry,
+      entry, tp, tpLabel: `TP${target}`, sl, amount, leverage, notional, units: notional / entry, openedAt: now, last: livePrice > 0 ? livePrice : entry,
+      updatedAt: livePrice > 0 ? now : 0, checkedAt: now, priceError: '',
     };
+    if (livePrice > 0 && exitFor(position, livePrice)) {
+      return { error: `The market price (${Market.fmt(livePrice)}) is already past this signal's take profit or stop loss, so it can no longer be tested. Try a newer signal.` };
+    }
     account.balance -= amount;
     account.open.unshift(position);
     save();
@@ -89,19 +94,41 @@ const Demo = (() => {
     notify();
   }
 
+  const pairOf = (p) => ({ base: p.base, quote: p.quote });
+  const nowSec = () => Math.floor(Date.now() / 1000);
+
+  // Updates one position: latest price, then every 20 s the recent 1-minute candles, so a quick
+  // touch of the take profit or stop loss between two price checks is not missed.
+  async function refresh(p, { deep = false } = {}) {
+    try {
+      p.last = await Market.price(pairOf(p));
+      p.updatedAt = nowSec();
+      p.priceError = '';
+      const out = exitFor(p, p.last);
+      if (out) { close(p.id, out.price, out.reason); return true; }
+    } catch (error) {
+      p.priceError = error.message || 'No live price';
+    }
+    if (deep || nowSec() - (p.checkedAt || p.openedAt) >= 20) {
+      try {
+        const rows = await Market.candles(pairOf(p), '1m', 30);
+        p.checkedAt = nowSec();
+        const out = resolveFromCandles(p, rows, 60);
+        if (out) { close(p.id, out.price, out.reason); return true; }
+        if (p.priceError && rows.length) { p.last = rows[rows.length - 1].close; p.updatedAt = nowSec(); p.priceError = ''; }
+      } catch (error) {
+        if (!p.priceError) p.priceError = error.message || 'No live price';
+      }
+    }
+    return false;
+  }
+
   let ticking = false;
-  async function tick() {
+  async function tick(force = false) {
     if (ticking || !account.open.length) return;
     ticking = true;
     try {
-      for (const p of [...account.open]) {
-        try {
-          const price = await Market.price({ base: p.base, quote: p.quote });
-          p.last = price;
-          const out = exitFor(p, price);
-          if (out) close(p.id, out.price, out.reason);
-        } catch (error) { /* try again on the next tick */ }
-      }
+      for (const p of [...account.open]) await refresh(p, { deep: force });
     } finally {
       ticking = false;
       save();
@@ -109,11 +136,19 @@ const Demo = (() => {
     }
   }
 
-  // Trades left open while the page was closed: check the candles since they opened.
+  async function refreshOne(id) {
+    const p = account.open.find((x) => x.id === id);
+    if (!p) return;
+    await refresh(p, { deep: true });
+    save();
+    notify();
+  }
+
+  // Trades left open while the page was closed or the phone asleep: check the candles since they opened.
   async function resolveWhileAway() {
     for (const p of [...account.open]) {
       try {
-        const out = resolveFromCandles(p, await Market.candles({ base: p.base, quote: p.quote }, '15m', 300));
+        const out = resolveFromCandles(p, await Market.candles(pairOf(p), '15m', 300));
         if (out) close(p.id, out.price, out.reason);
       } catch (error) { /* keep it open */ }
     }
@@ -136,6 +171,17 @@ const Demo = (() => {
     });
     card.append(head, rows, el('p', `demo-pnl ${value >= 0 ? 'win' : 'loss'}`,
       `Floating P/L ${signed(value)} (${((value / p.amount) * 100).toFixed(1)}% of margin) · demo only`));
+    const age = p.updatedAt ? nowSec() - p.updatedAt : null;
+    card.append(el('p', p.priceError && (age == null || age > 30) ? 'form-msg' : 'pay-note',
+      p.priceError && (age == null || age > 30)
+        ? `No live price right now (${p.priceError}). Tap Refresh price.`
+        : age == null ? 'Waiting for the first live price…' : `Price updated ${age < 5 ? 'just now' : `${age}s ago`}${Market.sourceFor(pairOf(p)) ? ` · ${Market.sourceFor(pairOf(p))}` : ''}`));
+    const actions = el('div', 'gen-actions');
+    const reload = el('button', 'btn secondary', 'Refresh price');
+    reload.type = 'button';
+    reload.addEventListener('click', async () => { reload.disabled = true; reload.textContent = 'Refreshing…'; await refreshOne(p.id); });
+    actions.append(reload);
+    card.append(actions);
     const stop = el('button', 'link-btn danger', 'Close this demo trade now');
     stop.type = 'button';
     stop.addEventListener('click', () => close(p.id, p.last || p.entry, 'Closed manually'));
@@ -208,10 +254,13 @@ const Demo = (() => {
       const cancel = el('button', 'link-btn', 'Cancel');
       confirm.type = 'button'; cancel.type = 'button';
       cancel.addEventListener('click', () => { formOpen = false; draw(); });
-      confirm.addEventListener('click', () => {
-        const result = open(post, pair, label, { amount: amount.value, leverage: leverage.value, target: target.value });
-        if (result.error) msg.textContent = result.error;
-        else formOpen = false;
+      confirm.addEventListener('click', async () => {
+        confirm.disabled = true;
+        msg.textContent = 'Checking the live price…';
+        let livePrice = 0;
+        try { livePrice = await Market.price(pair); } catch (error) { msg.textContent = error.message; confirm.disabled = false; return; }
+        const result = open(post, pair, label, { amount: amount.value, leverage: leverage.value, target: target.value, livePrice });
+        if (result.error) { msg.textContent = result.error; confirm.disabled = false; } else formOpen = false;
       });
       const grid = el('div', 'grid-fields');
       grid.append(field('Demo amount ($)', amount), field('Leverage', leverage), field('Close at', target));
@@ -236,10 +285,19 @@ const Demo = (() => {
       save();
       notify();
     });
-    resolveWhileAway().then(notify);
+    const all = document.querySelector('#demo-refresh');
+    if (all) all.addEventListener('click', async () => {
+      all.disabled = true;
+      all.textContent = 'Refreshing…';
+      await tick(true);
+      all.disabled = false;
+      all.textContent = 'Refresh prices';
+    });
+    resolveWhileAway().then(() => tick(true));
     setInterval(tick, 3000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) resolveWhileAway().then(() => tick(true)); });
   }
   if (typeof document !== 'undefined' && document.querySelector && !globalThis.__DEMO_TEST__) init();
 
-  return { renderPanel, open, close, pnl, exitFor, exitInRange, resolveFromCandles, account: () => account, money, signed };
+  return { renderPanel, open, close, pnl, exitFor, exitInRange, resolveFromCandles, refresh, tick, account: () => account, money, signed };
 })();

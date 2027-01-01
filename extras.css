@@ -211,3 +211,30 @@ html { scroll-behavior: smooth; }
 .demo-toast { position: fixed; left: 12px; right: 12px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 90; padding: 14px; border-radius: 12px; font-weight: 700; background: var(--fs-surface); border: 2px solid; }
 .demo-toast.win { border-color: var(--fs-green); }
 .demo-toast.loss { border-color: #ff5d6c; }
+
+/* the pair box keeps its placeholder readable, and sits on its own row on phones */
+.gen-form input::placeholder { text-transform: none; }
+@media (max-width: 560px) { .gen-form input { flex: 1 1 100%; } .gen-form .btn { flex: 1 1 auto; } }
+
+/* ---- Back button (left) and Options menu (right corner) */
+.nav-back, .nav-options { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; padding: 0 12px; background: var(--fs-surface); border: 1px solid var(--fs-border); border-radius: 12px; color: #e6edf3; font: inherit; font-size: 1.3rem; line-height: 1; cursor: pointer; }
+.nav-back:hover, .nav-options:hover { border-color: var(--fs-green); }
+.nav-holder { position: relative; }
+.nav-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 60; min-width: 230px; padding: 6px; background: var(--fs-surface); border: 1px solid var(--fs-border); border-radius: 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, .5); }
+.nav-menu[hidden] { display: none; }
+.nav-item { display: block; width: 100%; padding: 12px 12px; background: none; border: 0; border-radius: 10px; color: #e6edf3; font: inherit; font-size: .95rem; text-align: left; cursor: pointer; }
+.nav-item:hover, .nav-item:focus-visible { background: #14302d; outline: none; }
+.topbar .brand { flex: 1 1 auto; min-width: 0; }
+.float-back { position: fixed; left: 12px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 75; padding: 12px 16px; background: var(--fs-surface); border: 1px solid var(--fs-green); border-radius: 999px; color: #e6edf3; font: inherit; font-weight: 700; box-shadow: 0 6px 20px rgba(0, 0, 0, .5); cursor: pointer; }
+
+/* ---- premium page */
+.premium-page { max-width: 640px; margin: 0 auto; padding: 8px 4px 40px; }
+.premium-hero h1 { margin: 12px 0 6px; font-size: 2rem; }
+.premium-lead { color: var(--fs-muted); margin: 0 0 12px; }
+.premium-points { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.price-tag { font-size: 1.1rem; margin: 14px 0 0; }
+.price-tag .price { font-size: 2rem; }
+.pay-method { padding: 14px 0; border-top: 1px solid var(--fs-border); }
+.pay-method:first-of-type { border-top: 0; }
+.pay-method h3 { margin: 0 0 6px; }
+.btn.secondary { display: inline-block; text-decoration: none; }

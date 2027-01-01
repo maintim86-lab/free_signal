@@ -23,7 +23,7 @@ function createAgentRunner({ api, getToken, getRepo = () => '', input, progress,
       throw new Error('Could not reach the bot. Check the agent-api address in index.html.');
     }
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `The bot returned HTTP ${response.status}.`);
+    if (!response.ok) throw new Error(data.limit ? 'The daily limit applied, so the bot did not recognise you as admin. Tap Check setup.' : data.error || `The bot returned HTTP ${response.status}.`);
     return data;
   }
 
