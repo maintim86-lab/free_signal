@@ -1,5 +1,27 @@
 [
   {
+    "id": "ai-SOLUSDT-1798837415",
+    "kind": "signal",
+    "auto": true,
+    "label": "Top Trader",
+    "title": "SOL BUY",
+    "pair": "SOL/USDT",
+    "timeframe": "15m",
+    "coin": "SOL",
+    "direction": "long",
+    "time": "2027-01-01 21:03 UTC",
+    "price": "60.410",
+    "tp1": "60.704",
+    "tp2": "60.899",
+    "tp3": "61.095",
+    "sl": "60.214",
+    "strength": "40.0%",
+    "strengthLabel": "Confidence",
+    "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 35.4% of 1100 calls hit their target first (about 36.8% by chance). Price data: Gate.io. Not financial advice.",
+    "created": 1798837415,
+    "alternative": false
+  },
+  {
     "id": "ai-XRPUSDT-1798835626",
     "kind": "signal",
     "auto": true,
@@ -4375,28 +4397,6 @@
     "strengthLabel": "Confidence",
     "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 34.7% of 1059 calls hit their target first (about 36.4% by chance). Price data: Gate.io. Not financial advice.",
     "created": 1798823802,
-    "alternative": false
-  },
-  {
-    "id": "ai-SOLUSDT-1798823809",
-    "kind": "signal",
-    "auto": true,
-    "label": "Top Trader",
-    "title": "SOL SELL",
-    "pair": "SOL/USDT",
-    "timeframe": "15m",
-    "coin": "SOL",
-    "direction": "short",
-    "time": "2027-01-01 17:16 UTC",
-    "price": "61.120",
-    "tp1": "60.655",
-    "tp2": "60.345",
-    "tp3": "60.035",
-    "sl": "61.430",
-    "strength": "36.8%",
-    "strengthLabel": "Confidence",
-    "body": "Top trader signal on the 15m chart. TP1, TP2 and TP3 are 1.5, 2.5 and 3.5 ATR from the entry and the stop loss is 1.0 ATR. Backtest (11d holdout): 34.9% of 1100 calls hit their target first (about 36.5% by chance). Price data: Gate.io. Not financial advice.",
-    "created": 1798823809,
     "alternative": false
   }
 ]
